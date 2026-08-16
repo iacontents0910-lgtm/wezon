@@ -18,6 +18,7 @@ import WishlistPage from "@/pages/Wishlist";
 import OrderTracking from "@/pages/OrderTracking";
 import Contact from "@/pages/Contact";
 import Info from "@/pages/Info";
+import BundleDetail from "@/pages/BundleDetail";
 
 import AdminLogin from "@/pages/admin/AdminLogin";
 import AdminLayout from "@/pages/admin/AdminLayout";
@@ -51,6 +52,7 @@ function AppRouter() {
         <Route path="/boutique" element={<Catalog />} />
         <Route path="/categorie/:cat" element={<Catalog />} />
         <Route path="/produit/:slug" element={<ProductDetail />} />
+        <Route path="/pack/:slug" element={<BundleDetail />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/connexion" element={<Auth />} />
         <Route path="/compte" element={<Account />} />

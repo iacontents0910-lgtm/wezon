@@ -1,0 +1,30 @@
+{
+  "summary": "Re-tested WEZON after two bug fixes and the new Bundle detail page. Backend: 27/27 pytest cases pass (existing 22 regression + 3 new bundle tests + 2 admin-login regression). GET /api/bundles returns list with products[], full_price, price, saving, rating, reviews_count, reviews[]. GET /api/bundles/{slug} returns full detail (products enriched, reviews array, aggregated rating). 404 handled. Admin login returns role='admin'. Products CRUD, DSers preview+confirm, admin analytics, admin orders + status update (email side-effect) all still pass. Frontend: (1) /admin/login with admin@wezon.com/Admin@2026 now correctly authenticates and lands on /admin. (2) /connexion tab Connexion with SAME admin credentials now correctly REDIRECTS to /admin (not /compte) — bug fix verified. (3) Fresh registered customer lands on /compte and login with the same credentials also lands on /compte (no admin leakage). (4) Bundle detail page — from Home 'view-bundle-pack-rituel-beaute' link navigates to /pack/pack-rituel-beaute; page shows bundle title 'Pack Rituel Beauté', rating (4.9/5) + reviews count, price 74.96 € with full price + saving, 'Ajouter le pack' + 'Achat express' buttons, 'Ce pack contient' list of included products, 'Produits inclus' ProductCards grid, 'Avis clients' reviews section. (5) 'Ajouter le pack' adds a single line to cart with product_id='bundle-pack-rituel-beaute' at discounted price 74.96 € and opens the cart drawer with count=1.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Review-request mentions slug '/pack/premium-checkout-28' — that string is actually the preview subdomain in REACT_APP_BACKEND_URL, not a bundle slug. Seeded bundle slugs are 'pack-rituel-beaute', 'pack-maison-cosy', 'pack-tech-essentiel'. Home cards & BundleDetail already use b.slug dynamically — behavior is correct; only the review-request wording is misleading. No code change needed."
+  ],
+  "critical_code_review_comments": [
+    "server.py build_bundle: reviews are aggregated by product_slug from db.reviews. If a product has hundreds of reviews, list_bundles will N+1 query for every bundle on every homepage load. Consider caching bundle aggregates or projecting only top-N reviews.",
+    "Home hero UI issue from iteration_1 (duplicated hero image + <span> inside <option> hydration warning) has not been re-verified; if not yet fixed, still applies."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "100% (6/6 scenarios)"},
+  "seed_data_creation": "Registered ephemeral test customers via /api/auth/register (uitest_*@example.com, test_*@example.com). Test order & TEST_ products created and cleaned up. Added TEST review on first product (persistent).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin admin@wezon.com / Admin@2026 (verified). Customer accounts created dynamically via UI/API.",
+  "context_for_next_testing_agent": "Bundle slugs are pack-rituel-beaute / pack-maison-cosy / pack-tech-essentiel (NOT 'premium-checkout-28' — that is the preview URL subdomain). Cart storage key is localStorage 'wezon_cart'; bundle items are stored with product_id prefix 'bundle-'. Auth token in localStorage 'wezon_token'. data-testids on bundle detail: bundle-title, bundle-price, bundle-add, bundle-buy, bundle-hero-img, bundle-review-{id}. Auth route is /connexion.",
+  "rca_of_the_issue": "Both reported admin-login bugs were caused by the customer /connexion page redirecting all successful logins to /compte regardless of role. Fix in /app/frontend/src/pages/Auth.jsx now branches on data.user?.role === 'admin' and calls navigate('/admin' | '/compte') both in the post-login effect and inside submit — verified working via UI."
+}

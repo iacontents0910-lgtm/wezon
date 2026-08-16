@@ -113,19 +113,22 @@ export default function Home() {
             <div className="bundle-grid reveal">
               {bundles.map((b) => (
                 <div className="bundle-card" key={b.slug} data-testid={`bundle-${b.slug}`}>
-                  <div className="bundle-imgs">
+                  <Link to={`/pack/${b.slug}`} className="bundle-imgs">
                     {b.products.slice(0, 3).map((p, i) => <img key={i} src={p.images[0]} alt="" style={{ zIndex: 3 - i }} />)}
                     <span className="bundle-count">{b.products.length} produits</span>
-                  </div>
+                  </Link>
                   <div className="bundle-body">
-                    <h3>{b.name}</h3>
+                    <h3><Link to={`/pack/${b.slug}`}>{b.name}</Link></h3>
                     <p>{b.description}</p>
                     <div className="bundle-prices">
                       <span className="now">{b.price.toFixed(2)} €</span>
                       <span className="old">{b.full_price.toFixed(2)} €</span>
                       <span className="save">{t("packs.save")} {b.saving.toFixed(2)} €</span>
                     </div>
-                    <button className="btn btn-bordeaux btn-block" onClick={() => addBundle(b)} data-testid={`add-bundle-${b.slug}`}><Package size={15} /> {t("packs.add")}</button>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <Link to={`/pack/${b.slug}`} className="btn btn-outline" style={{ flex: 1 }} data-testid={`view-bundle-${b.slug}`}>Voir le pack</Link>
+                      <button className="btn btn-bordeaux" style={{ flex: 1 }} onClick={() => addBundle(b)} data-testid={`add-bundle-${b.slug}`}><Package size={15} /> {t("packs.add")}</button>
+                    </div>
                   </div>
                 </div>
               ))}

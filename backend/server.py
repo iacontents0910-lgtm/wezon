@@ -586,6 +586,12 @@ async def build_bundle(b):
     b["full_price"] = round(full, 2)
     b["price"] = round(full * (1 - b.get("discount_pct", 0) / 100), 2)
     b["saving"] = round(full - b["price"], 2)
+    # aggregated reviews + rating from the bundle's products
+    slugs = b.get("product_slugs", [])
+    reviews = await db.reviews.find({"product_slug": {"$in": slugs}}, {"_id": 0}).sort("created_at", -1).to_list(60)
+    b["reviews"] = reviews
+    b["rating"] = round(sum(r["rating"] for r in reviews) / len(reviews), 1) if reviews else 5.0
+    b["reviews_count"] = len(reviews)
     return b
 
 @api.get("/bundles")

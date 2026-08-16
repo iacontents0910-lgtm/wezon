@@ -289,3 +289,56 @@ class TestMisc:
     def test_wishlist_requires_auth(self, http):
         r = http.get(f"{API}/wishlist")
         assert r.status_code == 401
+
+
+# ---------------- Bundles / Packs ----------------
+class TestBundles:
+    def test_list_bundles(self, http):
+        r = http.get(f"{API}/bundles")
+        assert r.status_code == 200
+        bundles = r.json()
+        assert isinstance(bundles, list) and len(bundles) > 0
+        b0 = bundles[0]
+        for k in ("slug", "name", "products", "full_price", "price", "saving",
+                  "rating", "reviews_count", "reviews"):
+            assert k in b0, f"missing {k} in bundle"
+        assert isinstance(b0["products"], list) and len(b0["products"]) >= 2
+        assert b0["price"] < b0["full_price"]
+        assert round(b0["full_price"] - b0["price"], 2) == b0["saving"]
+        assert "_id" not in b0
+
+    def test_get_bundle_detail(self, http):
+        bundles = http.get(f"{API}/bundles").json()
+        slug = bundles[0]["slug"]
+        r = http.get(f"{API}/bundles/{slug}")
+        assert r.status_code == 200
+        b = r.json()
+        assert b["slug"] == slug
+        assert isinstance(b["reviews"], list)
+        assert isinstance(b["rating"], (int, float))
+        assert isinstance(b["reviews_count"], int)
+        # products must be enriched (contain images, price, name)
+        for p in b["products"]:
+            for k in ("name", "price", "images", "slug"):
+                assert k in p
+
+    def test_get_bundle_404(self, http):
+        r = http.get(f"{API}/bundles/does-not-exist-bundle-xyz")
+        assert r.status_code == 404
+
+
+# ---------------- Admin login smoke (bug fix regression) ----------------
+class TestAdminLoginRegression:
+    def test_admin_login_returns_admin_role(self, http):
+        r = http.post(f"{API}/auth/login",
+                      json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+        assert r.status_code == 200, r.text
+        data = r.json()
+        assert data["user"]["email"] == ADMIN_EMAIL
+        assert data["user"]["role"] == "admin"
+        assert isinstance(data["token"], str) and len(data["token"]) > 20
+
+    def test_admin_login_wrong_password(self, http):
+        r = http.post(f"{API}/auth/login",
+                      json={"email": ADMIN_EMAIL, "password": "wrong"})
+        assert r.status_code == 401

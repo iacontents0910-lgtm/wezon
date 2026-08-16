@@ -11,7 +11,7 @@ export default function Auth() {
   const { loginWithToken, user } = useStore();
   const navigate = useNavigate();
 
-  useEffect(() => { if (user) navigate("/compte"); }, [user]);
+  useEffect(() => { if (user) navigate(user.role === "admin" ? "/admin" : "/compte"); }, [user]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -22,7 +22,7 @@ export default function Auth() {
       const { data } = await api.post(url, payload);
       loginWithToken(data.token, data.user);
       toast.success(tab === "login" ? "Bienvenue !" : "Compte créé avec succès");
-      navigate("/compte");
+      navigate(data.user?.role === "admin" ? "/admin" : "/compte");
     } catch (err) {
       toast.error(err.response?.data?.detail || "Erreur d'authentification");
     }
