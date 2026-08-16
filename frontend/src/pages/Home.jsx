@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import api, { HERO_URL, CATEGORY_LABELS } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
 import { useStore } from "@/context/StoreContext";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { useI18n } from "@/context/I18nContext";
+import { ArrowRight, Sparkles, Package } from "lucide-react";
 import { toast } from "sonner";
 
 const CODEX = [
@@ -36,12 +37,17 @@ function useReveal() {
 
 export default function Home() {
   const [featured, setFeatured] = useState([]);
-  const { recent } = useStore();
+  const [bundles, setBundles] = useState([]);
+  const { recent, addToCart } = useStore();
+  const { t } = useI18n();
   useReveal();
 
   useEffect(() => {
     api.get("/products", { params: { featured: true } }).then(({ data }) => setFeatured(data.slice(0, 8)));
+    api.get("/bundles").then(({ data }) => setBundles(data));
   }, []);
+
+  const addBundle = (b) => addToCart({ product_id: `bundle-${b.slug}`, name: `Pack — ${b.name}`, price: b.price, image: b.image, variant: `${b.products.length} produits`, qty: 1 });
 
   return (
     <div>
@@ -50,36 +56,36 @@ export default function Home() {
         <img className="hero-bg" src={HERO_URL} alt="Wezon — tout pour vous au meilleur prix" />
         <div className="hero-content">
           <div className="wrap hero-copy">
-            <span className="eyebrow">Maison Wezon — Édition Multi-Univers</span>
+            <span className="eyebrow">{t("hero.eyebrow")}</span>
             <h1>Tout. Pour vous.<br /><em>Au meilleur prix.</em></h1>
-            <p className="hero-lede">Beauté, mode, maison, tech, sport et enfant — des produits de qualité, livrés rapidement, partout.</p>
+            <p className="hero-lede">{t("hero.lede")}</p>
             <div className="hero-ctas">
-              <Link to="/boutique" className="btn btn-gold" data-testid="hero-explore">Explorer la collection <ArrowRight size={16} /></Link>
-              <a href="#codex" className="btn btn-outline">Découvrir la Maison</a>
+              <Link to="/boutique" className="btn btn-gold" data-testid="hero-explore">{t("hero.explore")} <ArrowRight size={16} /></Link>
+              <a href="#codex" className="btn btn-outline">{t("hero.discoverHouse")}</a>
             </div>
             <div className="hero-stats">
-              <div><strong>06</strong><span>univers réunis</span></div>
-              <div><strong>48K+</strong><span>clients satisfaits</span></div>
-              <div><strong>4.8/5</strong><span>note moyenne</span></div>
+              <div><strong>06</strong><span>{t("hero.stat1")}</span></div>
+              <div><strong>48K+</strong><span>{t("hero.stat2")}</span></div>
+              <div><strong>4.8/5</strong><span>{t("hero.stat3")}</span></div>
             </div>
           </div>
         </div>
-        <Link to="/boutique" className="discover-fab" data-testid="hero-discover"><Sparkles size={16} /> Découvrir</Link>
+        <Link to="/boutique" className="discover-fab" data-testid="hero-discover"><Sparkles size={16} /> {t("hero.discover")}</Link>
       </section>
 
       {/* CODEX RAIL */}
       <section id="codex" className="pad">
         <div className="wrap">
           <div className="section-head reveal">
-            <div><span className="eyebrow">Le Codex Wezon</span><h2>Six univers, une seule maison</h2></div>
-            <p className="desc">Chaque niche est un chapitre. Parcourez le codex et entrez dans l'univers qui vous ressemble.</p>
+            <div><span className="eyebrow">{t("codex.eyebrow")}</span><h2>{t("codex.title")}</h2></div>
+            <p className="desc">{t("codex.desc")}</p>
           </div>
           <div className="codex-rail reveal">
             {CODEX.map((c) => (
               <Link key={c.slug} to={`/categorie/${c.slug}`} className="codex-card" style={{ backgroundImage: `url('${c.img}')` }} data-testid={`codex-${c.slug}`}>
                 <span className="numeral">{c.n}</span>
                 <h3>{CATEGORY_LABELS[c.slug]}</h3>
-                <p>Explorer l'univers →</p>
+                <p>{t("codex.explore")}</p>
               </Link>
             ))}
           </div>
@@ -90,8 +96,8 @@ export default function Home() {
       <section className="pad" style={{ paddingTop: 0 }}>
         <div className="wrap">
           <div className="section-head reveal">
-            <div><span className="eyebrow">Sélection du moment</span><h2>Les pièces les plus désirées</h2></div>
-            <Link to="/boutique" className="btn btn-outline">Voir tout le catalogue</Link>
+            <div><span className="eyebrow">{t("featured.eyebrow")}</span><h2>{t("featured.title")}</h2></div>
+            <Link to="/boutique" className="btn btn-outline">{t("featured.viewall")}</Link>
           </div>
           <div className="product-grid reveal">
             {featured.map((p) => <ProductCard key={p.slug} p={p} />)}
@@ -99,10 +105,39 @@ export default function Home() {
         </div>
       </section>
 
+      {/* PACKS / BUNDLES */}
+      {bundles.length > 0 && (
+        <section className="pad" style={{ paddingTop: 0 }}>
+          <div className="wrap">
+            <div className="section-head reveal"><div><span className="eyebrow">{t("packs.eyebrow")}</span><h2>{t("packs.title")}</h2></div><p className="desc">{t("packs.desc")}</p></div>
+            <div className="bundle-grid reveal">
+              {bundles.map((b) => (
+                <div className="bundle-card" key={b.slug} data-testid={`bundle-${b.slug}`}>
+                  <div className="bundle-imgs">
+                    {b.products.slice(0, 3).map((p, i) => <img key={i} src={p.images[0]} alt="" style={{ zIndex: 3 - i }} />)}
+                    <span className="bundle-count">{b.products.length} produits</span>
+                  </div>
+                  <div className="bundle-body">
+                    <h3>{b.name}</h3>
+                    <p>{b.description}</p>
+                    <div className="bundle-prices">
+                      <span className="now">{b.price.toFixed(2)} €</span>
+                      <span className="old">{b.full_price.toFixed(2)} €</span>
+                      <span className="save">{t("packs.save")} {b.saving.toFixed(2)} €</span>
+                    </div>
+                    <button className="btn btn-bordeaux btn-block" onClick={() => addBundle(b)} data-testid={`add-bundle-${b.slug}`}><Package size={15} /> {t("packs.add")}</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* EDITORIAL */}
       <section className="pad" style={{ paddingTop: 0 }}>
         <div className="wrap">
-          <div className="section-head reveal"><div><span className="eyebrow">L'Art Wezon</span><h2>Ce qui distingue la Maison</h2></div></div>
+          <div className="section-head reveal"><div><span className="eyebrow">{t("art.eyebrow")}</span><h2>{t("art.title")}</h2></div></div>
           <div className="editorial reveal">
             <div className="edi-item"><span className="num">01</span><h3>Sélection exigeante</h3><p>Chaque référence est validée par notre comité produit avant d'entrer au catalogue.</p></div>
             <div className="edi-item"><span className="num">02</span><h3>Traçabilité totale</h3><p>Fournisseurs vérifiés, suivi de commande en temps réel, du dépôt à votre porte.</p></div>
@@ -115,7 +150,7 @@ export default function Home() {
       {recent.length > 0 && (
         <section className="pad" style={{ paddingTop: 0 }}>
           <div className="wrap">
-            <div className="section-head reveal"><div><span className="eyebrow">Votre parcours</span><h2>Récemment consultés</h2></div></div>
+            <div className="section-head reveal"><div><span className="eyebrow">{t("recent.eyebrow")}</span><h2>{t("recent.title")}</h2></div></div>
             <div className="product-grid">
               {recent.slice(0, 4).map((r) => (
                 <div className="pcard" key={r.slug} data-testid={`recent-${r.slug}`}>
@@ -134,7 +169,7 @@ export default function Home() {
 
       {/* TESTIMONIALS */}
       <section className="pad" style={{ paddingTop: 0 }}>
-        <div className="wrap"><div className="section-head reveal"><div><span className="eyebrow">Voix de la Maison</span><h2>Ce qu'ils en disent</h2></div></div></div>
+        <div className="wrap"><div className="section-head reveal"><div><span className="eyebrow">{t("testi.eyebrow")}</span><h2>{t("testi.title")}</h2></div></div></div>
         <div className="testi-wrap reveal">
           <div className="testi-track">
             {[...TESTI, ...TESTI].map((t, i) => (
@@ -151,10 +186,10 @@ export default function Home() {
       {/* NEWSLETTER */}
       <div className="newsband">
         <div className="wrap inner">
-          <h2>Entrez dans le cercle Wezon</h2>
-          <form className="news-form" onSubmit={(e) => { e.preventDefault(); toast.success("Merci ! Vous êtes inscrit(e)."); e.target.reset(); }}>
-            <input type="email" required placeholder="Votre adresse e-mail" data-testid="news-email" />
-            <button className="btn btn-gold" type="submit">S'inscrire</button>
+          <h2>{t("news.title")}</h2>
+          <form className="news-form" onSubmit={(e) => { e.preventDefault(); toast.success(t("news.ok")); e.target.reset(); }}>
+            <input type="email" required placeholder={t("news.ph")} data-testid="news-email" />
+            <button className="btn btn-gold" type="submit">{t("news.cta")}</button>
           </form>
         </div>
       </div>

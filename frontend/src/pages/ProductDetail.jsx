@@ -182,11 +182,11 @@ export default function ProductDetail() {
         </div>
       </div>
 
-      {/* FREQUENTLY BOUGHT / COMPLEMENTARY */}
-      {p.complementary?.length > 0 && (
+      {/* FREQUENTLY BOUGHT / UPSELLS */}
+      {p.upsell_products?.length > 0 && (
         <section className="pad" style={{ paddingBottom: 40 }}>
           <div className="section-head"><div><span className="eyebrow">Complète ton look</span><h2>Fréquemment achetés ensemble</h2></div></div>
-          <div className="product-grid">{p.complementary.map((c) => <ProductCard key={c.slug} p={c} />)}</div>
+          <div className="product-grid">{p.upsell_products.map((c) => <ProductCard key={c.slug} p={c} />)}</div>
         </section>
       )}
 

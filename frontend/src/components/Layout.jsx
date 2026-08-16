@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Search, User, ShoppingBag, Menu, Heart, X, Instagram, Truck, ShieldCheck, RotateCcw, Headphones, Award } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { useI18n, LANGS } from "@/context/I18nContext";
 import { LOGO_URL, CATEGORY_LABELS } from "@/lib/api";
 
 const CATS = [
@@ -15,8 +16,10 @@ const CATS = [
 
 export function Header() {
   const { cartCount, setCartOpen, user, wishlist } = useStore();
+  const { t, lang, changeLang } = useI18n();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
   const [q, setQ] = useState("");
   const navigate = useNavigate();
 
@@ -25,15 +28,26 @@ export function Header() {
     if (q.trim()) { navigate(`/boutique?search=${encodeURIComponent(q)}`); setSearch(false); setOpen(false); }
   };
 
+  const current = LANGS.find((l) => l.code === lang) || LANGS[0];
+
   return (
     <>
       <div className="topbar">
         <div className="wrap">
           <div className="topbar-msg">
-            <span>Livraison offerte dès 49€</span>
-            <span className="hide-mobile">Service client 7j/7</span>
+            <span>{t("topbar.msg1")}</span>
+            <span className="hide-mobile">{t("topbar.msg2")}</span>
           </div>
-          <div className="topbar-msg"><span>✦ Maison multi-univers</span></div>
+          <div className="lang-switch">
+            <button className="lang-btn" onClick={() => setLangOpen((o) => !o)} data-testid="lang-toggle">{current.flag} {current.code.toUpperCase()} ▾</button>
+            {langOpen && (
+              <div className="lang-menu">
+                {LANGS.map((l) => (
+                  <button key={l.code} className={l.code === lang ? "active" : ""} onClick={() => { changeLang(l.code); setLangOpen(false); }} data-testid={`lang-${l.code}`}>{l.flag} {l.label}</button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -42,9 +56,9 @@ export function Header() {
           <nav className={`main-nav ${open ? "open" : ""}`}>
             <button className="close-btn" style={{ position: "absolute", top: 24, right: 24, display: open ? "flex" : "none" }} onClick={() => setOpen(false)}><X size={18} /></button>
             <ul>
-              <li><Link to="/" className="nav-link" onClick={() => setOpen(false)}>Accueil</Link></li>
+              <li><Link to="/" className="nav-link" onClick={() => setOpen(false)}>{t("nav.home")}</Link></li>
               <li className="cat-drop">
-                <Link to="/boutique" className="nav-link" onClick={() => setOpen(false)}>Catégories ▾</Link>
+                <Link to="/boutique" className="nav-link" onClick={() => setOpen(false)}>{t("nav.categories")} ▾</Link>
                 <div className="mega">
                   {CATS.map((c) => (
                     <Link key={c.slug} to={`/categorie/${c.slug}`} className="mega-item" onClick={() => setOpen(false)} data-testid={`mega-${c.slug}`}>
@@ -53,9 +67,9 @@ export function Header() {
                   ))}
                 </div>
               </li>
-              <li><Link to="/boutique" className="nav-link" onClick={() => setOpen(false)}>Boutique</Link></li>
-              <li><Link to="/suivi" className="nav-link" onClick={() => setOpen(false)}>Suivre ma commande</Link></li>
-              <li><Link to="/contact" className="nav-link" onClick={() => setOpen(false)}>Contact</Link></li>
+              <li><Link to="/boutique" className="nav-link" onClick={() => setOpen(false)}>{t("nav.shop")}</Link></li>
+              <li><Link to="/suivi" className="nav-link" onClick={() => setOpen(false)}>{t("nav.track")}</Link></li>
+              <li><Link to="/contact" className="nav-link" onClick={() => setOpen(false)}>{t("nav.contact")}</Link></li>
             </ul>
           </nav>
 
@@ -78,7 +92,7 @@ export function Header() {
         {search && (
           <div className="wrap" style={{ paddingBottom: 16 }}>
             <form onSubmit={submitSearch} className="field">
-              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un produit, une marque…" data-testid="search-input" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search.ph")} data-testid="search-input" />
             </form>
           </div>
         )}
@@ -102,6 +116,7 @@ export function Header() {
 }
 
 export function Footer() {
+  const { t } = useI18n();
   return (
     <footer className="site-footer">
       <div className="wrap footer-grid">
@@ -113,11 +128,11 @@ export function Footer() {
           </div>
         </div>
         <div className="footer-col">
-          <h5>Univers</h5>
+          <h5>{t("footer.universe")}</h5>
           <ul>{Object.entries(CATEGORY_LABELS).map(([s, n]) => (<li key={s}><Link to={`/categorie/${s}`}>{n}</Link></li>))}</ul>
         </div>
         <div className="footer-col">
-          <h5>Aide</h5>
+          <h5>{t("footer.help")}</h5>
           <ul>
             <li><Link to="/contact">Contactez-nous</Link></li>
             <li><Link to="/suivi">Suivre ma commande</Link></li>
@@ -126,7 +141,7 @@ export function Footer() {
           </ul>
         </div>
         <div className="footer-col">
-          <h5>Compte</h5>
+          <h5>{t("footer.account")}</h5>
           <ul>
             <li><Link to="/connexion">Connexion / Inscription</Link></li>
             <li><Link to="/compte">Mon compte</Link></li>
@@ -134,7 +149,7 @@ export function Footer() {
           </ul>
         </div>
         <div className="footer-col">
-          <h5>Légal</h5>
+          <h5>{t("footer.legal")}</h5>
           <ul>
             <li><Link to="/mentions-legales">Mentions légales</Link></li>
             <li><Link to="/cgv">CGV</Link></li>

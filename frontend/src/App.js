@@ -3,6 +3,7 @@ import React from "react";
 import { BrowserRouter, Routes, Route, useLocation, Outlet } from "react-router-dom";
 import { Toaster } from "sonner";
 import { StoreProvider } from "@/context/StoreContext";
+import { I18nProvider } from "@/context/I18nContext";
 import { Header, Footer } from "@/components/Layout";
 import CartDrawer from "@/components/CartDrawer";
 import { Chatbot, ExitIntent, CompareBar } from "@/components/Widgets";
@@ -24,6 +25,7 @@ import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminProducts from "@/pages/admin/AdminProducts";
 import AdminOrders from "@/pages/admin/AdminOrders";
 import AdminImport from "@/pages/admin/AdminImport";
+import AdminBundles from "@/pages/admin/AdminBundles";
 
 function StoreLayout() {
   return (
@@ -65,6 +67,7 @@ function AppRouter() {
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
         <Route path="produits" element={<AdminProducts />} />
+        <Route path="packs" element={<AdminBundles />} />
         <Route path="commandes" element={<AdminOrders />} />
         <Route path="import" element={<AdminImport />} />
       </Route>
@@ -76,10 +79,12 @@ export default function App() {
   return (
     <div className="App">
       <StoreProvider>
-        <BrowserRouter>
-          <AppRouter />
-          <Toaster theme="dark" position="top-center" richColors />
-        </BrowserRouter>
+        <I18nProvider>
+          <BrowserRouter>
+            <AppRouter />
+            <Toaster theme="dark" position="top-center" richColors />
+          </BrowserRouter>
+        </I18nProvider>
       </StoreProvider>
     </div>
   );

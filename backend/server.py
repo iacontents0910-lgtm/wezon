@@ -9,6 +9,7 @@ from typing import List, Optional, Any
 from datetime import datetime, timezone, timedelta
 
 from seed_data import CATEGORIES, build_products, REVIEWS
+from emailer import send_email, order_confirmation_html, shipping_update_html
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -171,6 +172,15 @@ class ProductIn(BaseModel):
     variants: Optional[Any] = None
     stock: int = 0
     featured: bool = False
+    upsells: List[str] = []
+
+class BundleIn(BaseModel):
+    name: str
+    description: str = ""
+    image: Optional[str] = None
+    product_slugs: List[str] = []
+    discount_pct: float = 15.0
+    active: bool = True
 
 class ImportIn(BaseModel):
     url: str
@@ -354,6 +364,13 @@ async def get_product(slug: str):
     comp = await db.products.find(
         {"category": {"$ne": p["category"]}}, {"_id": 0}).to_list(4)
     p["complementary"] = [enrich(c) for c in comp[:4]]
+    # upsells (admin-defined); fallback to complementary
+    up_slugs = p.get("upsells") or []
+    if up_slugs:
+        ups = await db.products.find({"slug": {"$in": up_slugs}}, {"_id": 0}).to_list(20)
+        p["upsell_products"] = [enrich(u) for u in ups]
+    else:
+        p["upsell_products"] = p["complementary"]
     reviews = await db.reviews.find({"product_slug": slug}, {"_id": 0}).sort("created_at", -1).to_list(100)
     p["reviews"] = reviews
     return p
@@ -420,6 +437,14 @@ async def create_order(body: OrderIn, request: Request):
     if user:
         pts = int(body.total)
         await db.users.update_one({"user_id": user["user_id"]}, {"$inc": {"points": pts}})
+    # Send order confirmation email (non-blocking, non-fatal)
+    try:
+        if doc["address"].get("email"):
+            await send_email(to=doc["address"]["email"],
+                             subject=f"Votre commande WEZON #{num} est confirmée",
+                             html=order_confirmation_html(doc))
+    except Exception as e:
+        logger.error(f"Order email failed: {e}")
     return doc
 
 @api.get("/orders/mine")
@@ -500,6 +525,13 @@ async def admin_order_status(order_id: str, body: StatusIn, admin=Depends(requir
     await db.orders.update_one({"id": order_id}, {"$set": {"status": body.status, "timeline": timeline}})
     o["status"] = body.status
     o["timeline"] = timeline
+    try:
+        if o["address"].get("email"):
+            await send_email(to=o["address"]["email"],
+                             subject=f"Mise à jour de votre commande WEZON #{o['order_number']}",
+                             html=shipping_update_html(o))
+    except Exception as e:
+        logger.error(f"Status email failed: {e}")
     return o
 
 
@@ -544,7 +576,60 @@ async def import_confirm(body: dict, admin=Depends(require_admin)):
     return enrich(doc)
 
 
-# ---------------- Admin: analytics ----------------
+# ---------------- Bundles / Packs ----------------
+async def build_bundle(b):
+    b.pop("_id", None)
+    prods = await db.products.find({"slug": {"$in": b.get("product_slugs", [])}}, {"_id": 0}).to_list(20)
+    prods = [enrich(p) for p in prods]
+    b["products"] = prods
+    full = sum(p["price"] for p in prods)
+    b["full_price"] = round(full, 2)
+    b["price"] = round(full * (1 - b.get("discount_pct", 0) / 100), 2)
+    b["saving"] = round(full - b["price"], 2)
+    return b
+
+@api.get("/bundles")
+async def list_bundles():
+    bundles = await db.bundles.find({"active": True}, {"_id": 0}).to_list(100)
+    return [await build_bundle(b) for b in bundles]
+
+@api.get("/bundles/{slug}")
+async def get_bundle(slug: str):
+    b = await db.bundles.find_one({"slug": slug}, {"_id": 0})
+    if not b:
+        raise HTTPException(status_code=404, detail="Pack introuvable")
+    return await build_bundle(b)
+
+@api.get("/admin/bundles")
+async def admin_bundles(admin=Depends(require_admin)):
+    bundles = await db.bundles.find({}, {"_id": 0}).to_list(100)
+    return [await build_bundle(b) for b in bundles]
+
+@api.post("/admin/bundles")
+async def admin_bundle_create(body: BundleIn, admin=Depends(require_admin)):
+    slug = slugify(body.name)
+    if await db.bundles.find_one({"slug": slug}):
+        slug = f"{slug}-{uuid.uuid4().hex[:4]}"
+    doc = {**body.model_dump(), "id": str(uuid.uuid4()), "slug": slug}
+    if not doc.get("image") and doc.get("product_slugs"):
+        p = await db.products.find_one({"slug": doc["product_slugs"][0]}, {"_id": 0})
+        if p:
+            doc["image"] = p["images"][0]
+    await db.bundles.insert_one(dict(doc))
+    return await build_bundle(doc)
+
+@api.put("/admin/bundles/{slug}")
+async def admin_bundle_update(slug: str, body: BundleIn, admin=Depends(require_admin)):
+    await db.bundles.update_one({"slug": slug}, {"$set": body.model_dump()})
+    b = await db.bundles.find_one({"slug": slug}, {"_id": 0})
+    if not b:
+        raise HTTPException(status_code=404, detail="Introuvable")
+    return await build_bundle(b)
+
+@api.delete("/admin/bundles/{slug}")
+async def admin_bundle_delete(slug: str, admin=Depends(require_admin)):
+    await db.bundles.delete_one({"slug": slug})
+    return {"ok": True}
 @api.get("/admin/analytics")
 async def analytics(admin=Depends(require_admin)):
     orders = await db.orders.find({}, {"_id": 0}).to_list(5000)
@@ -689,6 +774,27 @@ async def seed():
                 "timeline": [{"status": "en préparation", "at": iso(now_utc() - timedelta(days=i))}],
             })
         logger.info("Sample orders seeded")
+    # Seed bundles / packs
+    if await db.bundles.count_documents({}) == 0:
+        prods = await db.products.find({}, {"_id": 0}).to_list(1000)
+        by_cat = {}
+        for p in prods:
+            by_cat.setdefault(p["category"], []).append(p["slug"])
+        packs = [
+            ("Pack Rituel Beauté", "Le trio soin visage signé Wezon pour une routine complète.", by_cat.get("beaute", [])[:3], 20),
+            ("Pack Maison Cosy", "Ambiance chaleureuse : déco et senteurs réunies.", by_cat.get("maison", [])[:3], 18),
+            ("Pack Tech Essentiel", "Les indispensables connectés au meilleur prix.", by_cat.get("tech", [])[:3], 15),
+        ]
+        for name, desc, slugs, disc in packs:
+            if len(slugs) < 2:
+                continue
+            first = await db.products.find_one({"slug": slugs[0]}, {"_id": 0})
+            await db.bundles.insert_one({
+                "id": str(uuid.uuid4()), "slug": slugify(name), "name": name,
+                "description": desc, "image": first["images"][0] if first else None,
+                "product_slugs": slugs, "discount_pct": disc, "active": True,
+            })
+        logger.info("Bundles seeded")
 
 
 @app.on_event("shutdown")

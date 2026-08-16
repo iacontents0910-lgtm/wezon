@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useStore } from "@/context/StoreContext";
-import { LayoutDashboard, Package, ShoppingCart, DownloadCloud, LogOut, ExternalLink } from "lucide-react";
+import { LayoutDashboard, Package, Package2, ShoppingCart, DownloadCloud, LogOut, ExternalLink } from "lucide-react";
 
 export default function AdminLayout() {
   const { user, authReady, logout } = useStore();
@@ -24,6 +24,7 @@ export default function AdminLayout() {
         <nav>
           <NavLink to="/admin" end className={nav} data-testid="nav-dashboard">{({ isActive }) => <><LayoutDashboard size={16} /> Tableau de bord</>}</NavLink>
           <NavLink to="/admin/produits" className={nav} data-testid="nav-products"><Package size={16} /> Produits</NavLink>
+          <NavLink to="/admin/packs" className={nav} data-testid="nav-bundles"><Package2 size={16} /> Packs & Bundles</NavLink>
           <NavLink to="/admin/commandes" className={nav} data-testid="nav-orders"><ShoppingCart size={16} /> Commandes</NavLink>
           <NavLink to="/admin/import" className={nav} data-testid="nav-import"><DownloadCloud size={16} /> Import DSers</NavLink>
         </nav>

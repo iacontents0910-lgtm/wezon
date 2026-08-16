@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Heart, Scale, Star } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { useI18n } from "@/context/I18nContext";
 import { CATEGORY_LABELS } from "@/lib/api";
 
 export function StarRating({ value = 5, count }) {
@@ -24,6 +25,7 @@ function badgeClass(b) {
 
 export default function ProductCard({ p }) {
   const { addToCart, toggleWishlist, wishlist, toggleCompare, compare } = useStore();
+  const { t } = useI18n();
   const inWish = wishlist.includes(p.slug);
   const inCompare = compare.find((x) => x.slug === p.slug);
 
@@ -56,7 +58,7 @@ export default function ProductCard({ p }) {
         <div className="pcard-add">
           <button className="btn btn-outline" data-testid={`add-${p.slug}`}
             onClick={() => addToCart({ product_id: p.slug, name: p.name, price: p.price, image: p.images[0], qty: 1 })}>
-            Ajouter au panier
+            {t("card.add")}
           </button>
         </div>
       </div>

@@ -3,7 +3,7 @@ import api, { CATEGORY_LABELS } from "@/lib/api";
 import { Plus, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
-const EMPTY = { name: "", category: "beaute", brand: "Wezon", price: 0, old_price: "", images: "", stock: 0, description: "", featured: false };
+const EMPTY = { name: "", category: "beaute", brand: "Wezon", price: 0, old_price: "", images: "", stock: 0, description: "", featured: false, upsells: [] };
 
 export default function AdminProducts() {
   const [products, setProducts] = useState([]);
@@ -15,9 +15,12 @@ export default function AdminProducts() {
 
   const openNew = () => { setForm(EMPTY); setModal("new"); };
   const openEdit = (p) => {
-    setForm({ ...p, old_price: p.old_price || "", images: (p.images || []).join(", ") });
+    setForm({ ...p, old_price: p.old_price || "", images: (p.images || []).join(", "), upsells: p.upsells || [] });
     setModal(p.slug);
   };
+
+  const toggleUpsell = (slug) =>
+    setForm((f) => ({ ...f, upsells: f.upsells.includes(slug) ? f.upsells.filter((s) => s !== slug) : [...f.upsells, slug] }));
 
   const save = async (e) => {
     e.preventDefault();
@@ -26,7 +29,7 @@ export default function AdminProducts() {
       price: Number(form.price), old_price: form.old_price ? Number(form.old_price) : null,
       images: form.images.split(",").map((s) => s.trim()).filter(Boolean),
       stock: Number(form.stock), description: form.description,
-      featured: !!form.featured, variants: form.variants || null,
+      featured: !!form.featured, variants: form.variants || null, upsells: form.upsells || [],
       composition: form.composition || "", size_guide: form.size_guide || "", shipping_info: form.shipping_info || "",
     };
     try {
@@ -79,6 +82,17 @@ export default function AdminProducts() {
             <div className="field" style={{ marginBottom: 16 }}><label>Images (URLs séparées par des virgules)</label><textarea rows={2} value={form.images} onChange={(e) => setForm({ ...form, images: e.target.value })} /></div>
             <div className="field" style={{ marginBottom: 16 }}><label>Description</label><textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
             <label className="facet-opt" style={{ marginBottom: 16 }}><input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> Mettre en avant (page d'accueil)</label>
+            <div className="field" style={{ marginBottom: 16 }}>
+              <label>Produits upsell — « Fréquemment achetés ensemble »</label>
+              <div style={{ maxHeight: 160, overflowY: "auto", border: "1px solid var(--line-strong)", borderRadius: 8, padding: 10 }} data-testid="upsell-list">
+                {products.filter((x) => x.slug !== modal).map((x) => (
+                  <label key={x.slug} className="facet-opt" style={{ padding: "4px 0" }}>
+                    <input type="checkbox" checked={form.upsells.includes(x.slug)} onChange={() => toggleUpsell(x.slug)} data-testid={`upsell-${x.slug}`} />
+                    <img src={x.images[0]} alt="" style={{ width: 26, height: 26, borderRadius: 4, objectFit: "cover" }} /> {x.name}
+                  </label>
+                ))}
+              </div>
+            </div>
             <button className="btn btn-gold btn-block" type="submit" data-testid="pf-save">Enregistrer</button>
           </form>
         </div>

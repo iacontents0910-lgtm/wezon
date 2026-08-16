@@ -2,9 +2,11 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import { X, Trash2 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { useI18n } from "@/context/I18nContext";
 
 export default function CartDrawer() {
   const { cartOpen, setCartOpen, cart, updateQty, removeFromCart, cartTotal } = useStore();
+  const { t } = useI18n();
   const navigate = useNavigate();
 
   const go = () => { setCartOpen(false); navigate("/checkout"); };
@@ -14,11 +16,11 @@ export default function CartDrawer() {
       <div className={`overlay ${cartOpen ? "open" : ""}`} onClick={() => setCartOpen(false)} />
       <aside className={`cart-drawer ${cartOpen ? "open" : ""}`} data-testid="cart-drawer">
         <div className="cart-head">
-          <h3>Panier ({cart.reduce((s, x) => s + x.qty, 0)})</h3>
+          <h3>{t("cart.title")} ({cart.reduce((s, x) => s + x.qty, 0)})</h3>
           <button className="close-btn" onClick={() => setCartOpen(false)} data-testid="close-cart"><X size={18} /></button>
         </div>
         <div className="cart-items">
-          {cart.length === 0 && <div className="cart-empty">Votre panier est vide.</div>}
+          {cart.length === 0 && <div className="cart-empty">{t("cart.empty")}</div>}
           {cart.map((item) => {
             const key = `${item.product_id}__${item.variant || ""}`;
             return (
@@ -40,8 +42,8 @@ export default function CartDrawer() {
           })}
         </div>
         <div className="cart-foot">
-          <div className="cart-sub"><span>Sous-total</span><strong data-testid="cart-subtotal">{cartTotal.toFixed(2)} €</strong></div>
-          <button className="btn btn-gold btn-block" disabled={cart.length === 0} onClick={go} data-testid="checkout-btn">Finaliser la commande</button>
+          <div className="cart-sub"><span>{t("cart.subtotal")}</span><strong data-testid="cart-subtotal">{cartTotal.toFixed(2)} €</strong></div>
+          <button className="btn btn-gold btn-block" disabled={cart.length === 0} onClick={go} data-testid="checkout-btn">{t("cart.checkout")}</button>
         </div>
       </aside>
     </>
