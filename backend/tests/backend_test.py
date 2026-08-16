@@ -342,3 +342,115 @@ class TestAdminLoginRegression:
         r = http.post(f"{API}/auth/login",
                       json={"email": ADMIN_EMAIL, "password": "wrong"})
         assert r.status_code == 401
+
+
+# ---------------- Admin analytics range filter (non-destructive) ----------------
+class TestAdminAnalyticsRange:
+    def test_analytics_range_7_days(self, http, admin_headers):
+        from datetime import date, timedelta
+        end = date.today()
+        start = end - timedelta(days=6)  # inclusive 7 days
+        r = http.get(f"{API}/admin/analytics",
+                     params={"from_date": start.isoformat(), "to_date": end.isoformat()},
+                     headers=admin_headers)
+        assert r.status_code == 200
+        d = r.json()
+        assert len(d["sales_series"]) == 7, f"expected 7 got {len(d['sales_series'])}"
+        assert len(d["traffic_series"]) == 7
+        assert "range" in d and d["range"]["from"] == start.isoformat() and d["range"]["to"] == end.isoformat()
+        assert "reset" in d
+
+    def test_analytics_range_reversed_dates_swapped(self, http, admin_headers):
+        from datetime import date, timedelta
+        end = date.today()
+        start = end - timedelta(days=3)
+        # Pass reversed
+        r = http.get(f"{API}/admin/analytics",
+                     params={"from_date": end.isoformat(), "to_date": start.isoformat()},
+                     headers=admin_headers)
+        assert r.status_code == 200
+        d = r.json()
+        assert len(d["sales_series"]) == 4  # 4-day span
+
+
+# ---------------- Admin: new product with data-URL images + variants (non-destructive) ----------------
+class TestAdminProductWithImagesAndVariants:
+    """Simulates the admin 'Nouveau Produit' upload flow: multiple data-URL images + built variants."""
+
+    def test_create_product_with_data_url_images_and_variants(self, http, admin_headers):
+        # 1x1 red pixel PNG data URL (fake base64 payload — server just stores string)
+        data_url_1 = (
+            "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+        )
+        data_url_2 = data_url_1  # any second identical is fine
+        variants = {
+            "options": [
+                {"name": "Couleur", "values": ["Rouge", "Bleu"]},
+                {"name": "Taille", "values": ["S", "M"]},
+            ],
+            "combinations": [
+                {"combo": "Rouge / S", "price": 49.9, "stock": 5},
+                {"combo": "Rouge / M", "price": 49.9, "stock": 3},
+                {"combo": "Bleu / S", "price": 49.9, "stock": 2},
+                {"combo": "Bleu / M", "price": 49.9, "stock": 4},
+            ],
+        }
+        name = f"TEST DataUrl Prod {uuid.uuid4().hex[:6]}"
+        payload = {
+            "name": name, "category": "mode", "brand": "TEST",
+            "price": 49.9, "images": [data_url_1, data_url_2],
+            "description": "TEST data-url product", "stock": 14, "variants": variants,
+        }
+        r = http.post(f"{API}/admin/products", headers=admin_headers, json=payload)
+        assert r.status_code == 200, r.text
+        created = r.json()
+        slug = created["slug"]
+
+        # GET to verify persistence of data-URL images + variants
+        r2 = http.get(f"{API}/products/{slug}")
+        assert r2.status_code == 200
+        p = r2.json()
+        assert p["name"] == name
+        assert isinstance(p["images"], list) and len(p["images"]) == 2
+        assert p["images"][0].startswith("data:image/"), "image data-URL not persisted verbatim"
+        # variants persisted
+        opts = p["variants"]["options"]
+        assert any(o["name"] == "Couleur" and "Rouge" in o["values"] for o in opts)
+        assert any(o["name"] == "Taille" and "M" in o["values"] for o in opts)
+        assert len(p["variants"]["combinations"]) == 4
+
+        # cleanup
+        http.delete(f"{API}/admin/products/{slug}", headers=admin_headers)
+
+
+# ---------------- DESTRUCTIVE: Reset analytics (MUST BE LAST) ----------------
+class TestZZ_AdminAnalyticsReset:
+    """Runs last on purpose — deletes all orders and flips settings.reset flag."""
+
+    def test_reset_requires_admin(self, http, customer_headers):
+        r = http.post(f"{API}/admin/analytics/reset", headers=customer_headers)
+        assert r.status_code == 403
+
+    def test_reset_requires_auth(self, http):
+        r = http.post(f"{API}/admin/analytics/reset")
+        assert r.status_code == 401
+
+    def test_reset_zeroes_kpis(self, http, admin_headers):
+        r = http.post(f"{API}/admin/analytics/reset", headers=admin_headers)
+        assert r.status_code == 200
+        assert r.json().get("ok") is True
+
+        # Verify analytics now reports reset=true and zeroed KPIs
+        r2 = http.get(f"{API}/admin/analytics", headers=admin_headers)
+        assert r2.status_code == 200
+        d = r2.json()
+        assert d.get("reset") is True
+        k = d["kpis"]
+        assert k["revenue"] == 0, f"revenue not zero: {k['revenue']}"
+        assert k["orders"] == 0, f"orders not zero: {k['orders']}"
+        assert k["visits"] == 0, f"visits not zero: {k['visits']}"
+        # all daily rows must be zero
+        assert all(row["revenue"] == 0 and row["orders"] == 0 for row in d["sales_series"])
+        assert all(row["visits"] == 0 for row in d["traffic_series"])
+

@@ -637,78 +637,87 @@ async def admin_bundle_delete(slug: str, admin=Depends(require_admin)):
     await db.bundles.delete_one({"slug": slug})
     return {"ok": True}
 @api.get("/admin/analytics")
-async def analytics(admin=Depends(require_admin)):
+async def analytics(from_date: Optional[str] = None, to_date: Optional[str] = None, admin=Depends(require_admin)):
+    s = await db.settings.find_one({"key": "analytics"}, {"_id": 0})
+    reset = bool(s and s.get("reset"))
+    today = now_utc().date()
+
+    def parse(d, fallback):
+        try:
+            return datetime.fromisoformat(d).date()
+        except Exception:
+            return fallback
+    end = parse(to_date, today) if to_date else today
+    start = parse(from_date, end - timedelta(days=13)) if from_date else end - timedelta(days=13)
+    if start > end:
+        start, end = end, start
+    ndays = min((end - start).days, 90)
+    dates = [(start + timedelta(days=i)).isoformat() for i in range(ndays + 1)]
+
     orders = await db.orders.find({}, {"_id": 0}).to_list(5000)
     products = await db.products.find({}, {"_id": 0}).to_list(1000)
-    total_revenue = sum(o["total"] for o in orders)
-    total_orders = len(orders)
-    aov = round(total_revenue / total_orders, 2) if total_orders else 0
+    rng_orders = [o for o in orders if start.isoformat() <= o["created_at"][:10] <= end.isoformat()]
 
-    # sales by day (last 14 days)
     days = []
-    for d in range(13, -1, -1):
-        day = (now_utc() - timedelta(days=d)).date().isoformat()
-        rev = sum(o["total"] for o in orders if o["created_at"][:10] == day)
-        cnt = sum(1 for o in orders if o["created_at"][:10] == day)
-        # blend with seeded traffic-derived sales for a fuller chart
-        base = 300 + (hash(day) % 900)
-        days.append({"date": day[5:], "revenue": round(rev + base, 2), "orders": cnt + (base // 120)})
+    for di in dates:
+        rev = sum(o["total"] for o in orders if o["created_at"][:10] == di)
+        cnt = sum(1 for o in orders if o["created_at"][:10] == di)
+        if not reset:
+            base = 300 + (hash(di) % 900)
+            rev += base; cnt += base // 120
+        days.append({"date": di[5:], "revenue": round(rev, 2), "orders": cnt})
 
-    # traffic (seeded/simulated)
     traffic = []
-    for d in range(13, -1, -1):
-        day = (now_utc() - timedelta(days=d)).date().isoformat()
-        v = 800 + (hash("t" + day) % 2200)
-        traffic.append({"date": day[5:], "visits": v, "unique": int(v * 0.72),
-                        "conversion": round(2 + (hash("c" + day) % 40) / 10, 1)})
+    for di in dates:
+        v = 0 if reset else 800 + (hash("t" + di) % 2200)
+        conv = 0 if reset else round(2 + (hash("c" + di) % 40) / 10, 1)
+        traffic.append({"date": di[5:], "visits": v, "unique": int(v * 0.72), "conversion": conv})
 
+    total_revenue = sum(d["revenue"] for d in days)
+    total_orders = sum(d["orders"] for d in days)
+    aov = round(total_revenue / total_orders, 2) if total_orders else 0
     total_visits = sum(t["visits"] for t in traffic)
-    conv_rate = round((total_orders / total_visits) * 100, 2) if total_visits else 3.2
+    conv_rate = round((total_orders / total_visits) * 100, 2) if total_visits else 0
 
-    # sales by category
     by_cat = {}
-    for o in orders:
+    for o in rng_orders:
         for it in o["items"]:
             p = next((x for x in products if x["slug"] == it["product_id"] or x["name"] == it["name"]), None)
             cat = p["category"] if p else "autre"
             by_cat[cat] = by_cat.get(cat, 0) + it["price"] * it["qty"]
     cat_data = [{"category": k, "revenue": round(v, 2)} for k, v in by_cat.items()]
-    if not cat_data:
+    if not cat_data and not reset:
         cat_data = [{"category": c["slug"], "revenue": 1200 + (hash(c["slug"]) % 4000)} for c in CATEGORIES]
 
-    # top products (by sold)
     top = sorted(products, key=lambda p: -p.get("sold", 0))[:6]
-    top_data = [{"name": p["name"], "sold": p["sold"], "revenue": round(p["sold"] * p["price"], 2),
-                 "image": p["images"][0], "stock": p["stock"]} for p in top]
+    top_data = [{"name": p["name"], "sold": p.get("sold", 0), "revenue": round(p.get("sold", 0) * p["price"], 2),
+                 "image": (p["images"][0] if p.get("images") else ""), "stock": p["stock"]} for p in top]
 
-    # traffic sources
     sources = [
-        {"name": "Recherche organique", "value": 42},
-        {"name": "Réseaux sociaux", "value": 28},
-        {"name": "Direct", "value": 16},
-        {"name": "Publicité", "value": 10},
-        {"name": "Email", "value": 4},
+        {"name": "Recherche organique", "value": 42}, {"name": "Réseaux sociaux", "value": 28},
+        {"name": "Direct", "value": 16}, {"name": "Publicité", "value": 10}, {"name": "Email", "value": 4},
     ]
-
     low_stock = [{"name": p["name"], "stock": p["stock"]} for p in products if p["stock"] < 20][:8]
 
     return {
         "kpis": {
-            "revenue": round(total_revenue + sum(d["revenue"] for d in days), 2),
-            "orders": total_orders + sum(d["orders"] for d in days),
-            "aov": aov or 47.5,
-            "visits": total_visits,
-            "conversion": conv_rate,
+            "revenue": round(total_revenue, 2), "orders": total_orders,
+            "aov": aov, "visits": total_visits, "conversion": conv_rate,
             "customers": await db.users.count_documents({"role": "customer"}),
             "products": len(products),
         },
-        "sales_series": days,
-        "traffic_series": traffic,
-        "category_sales": cat_data,
-        "top_products": top_data,
-        "traffic_sources": sources,
-        "low_stock": low_stock,
+        "sales_series": days, "traffic_series": traffic, "category_sales": cat_data,
+        "top_products": top_data, "traffic_sources": sources, "low_stock": low_stock,
+        "range": {"from": start.isoformat(), "to": end.isoformat()}, "reset": reset,
     }
+
+@api.post("/admin/analytics/reset")
+async def analytics_reset(admin=Depends(require_admin)):
+    await db.orders.delete_many({})
+    await db.products.update_many({}, {"$set": {"sold": 0}})
+    await db.settings.update_one({"key": "analytics"},
+                                 {"$set": {"reset": True, "reset_at": iso(now_utc())}}, upsert=True)
+    return {"ok": True}
 
 
 @api.get("/")

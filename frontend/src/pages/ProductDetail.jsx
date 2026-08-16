@@ -4,10 +4,43 @@ import api, { CATEGORY_LABELS } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
 import { StarRating } from "@/components/ProductCard";
 import { useStore } from "@/context/StoreContext";
-import { ShieldCheck, RotateCcw, Truck, Heart, ChevronDown, Play, Users } from "lucide-react";
+import { ShieldCheck, RotateCcw, Truck, Heart, ChevronDown, Play, Users, Timer } from "lucide-react";
 import { toast } from "sonner";
 
 const COLOR_HEX = { Or: "#c9a24b", Bordeaux: "#6e1423", Noir: "#1c191e", Ivoire: "#e8e0d0" };
+
+function Countdown({ slug }) {
+  const period = useMemo(() => {
+    const seed = Array.from(slug).reduce((a, c) => a + c.charCodeAt(0), 0);
+    return (24 + (seed % 24)) * 3600 * 1000;
+  }, [slug]);
+  const end = useMemo(() => (Math.floor(Date.now() / period) + 1) * period, [period]);
+  const [left, setLeft] = useState(Math.max(0, end - Date.now()));
+  useEffect(() => {
+    const id = setInterval(() => setLeft(Math.max(0, end - Date.now())), 1000);
+    return () => clearInterval(id);
+  }, [end]);
+  const s = Math.floor(left / 1000);
+  const cells = [
+    { n: Math.floor(s / 86400), l: "Jours" },
+    { n: Math.floor((s % 86400) / 3600), l: "Heures" },
+    { n: Math.floor((s % 3600) / 60), l: "Min" },
+    { n: s % 60, l: "Sec" },
+  ];
+  return (
+    <div className="countdown" data-testid="pdp-countdown">
+      <div className="countdown-head"><span className="countdown-pulse" /> Offre flash — se termine bientôt</div>
+      <div className="countdown-clocks">
+        {cells.map((c, i) => (
+          <React.Fragment key={c.l}>
+            <div className="cd-cell"><div className="num">{String(c.n).padStart(2, "0")}</div><div className="lab">{c.l}</div></div>
+            {i < cells.length - 1 && <span className="cd-sep">:</span>}
+          </React.Fragment>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Accordion({ title, children, open, onToggle, testid }) {
   const ref = useRef(null);
@@ -129,6 +162,8 @@ export default function ProductDetail() {
             <div className="u"><Users size={14} /> {watching} personnes regardent cet article</div>
           </div>
 
+          <Countdown slug={p.slug} />
+
           {/* VARIANTS */}
           {colorOpt && (
             <div className="variant-group">
@@ -215,7 +250,7 @@ export default function ProductDetail() {
           <h3 style={{ fontSize: 17, marginBottom: 16 }}>Laisser un avis</h3>
           <div className="form-row">
             <div className="field"><label>Votre nom</label><input value={reviewForm.author} onChange={(e) => setReviewForm({ ...reviewForm, author: e.target.value })} required data-testid="review-author" /></div>
-            <div className="field"><label>Note</label><select value={reviewForm.rating} onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} étoiles</option>)}</select></div>
+            <div className="field"><label>Note</label><select value={reviewForm.rating} onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}>{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{`${n} étoiles`}</option>)}</select></div>
           </div>
           <div className="field" style={{ marginBottom: 16 }}><label>Votre avis</label><textarea rows={3} value={reviewForm.comment} onChange={(e) => setReviewForm({ ...reviewForm, comment: e.target.value })} required data-testid="review-comment" /></div>
           <button className="btn btn-gold" type="submit" data-testid="review-submit">Publier mon avis</button>
