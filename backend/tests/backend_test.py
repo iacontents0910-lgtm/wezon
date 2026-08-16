@@ -327,6 +327,147 @@ class TestBundles:
         assert r.status_code == 404
 
 
+# ---------------- NEW: Custom upsells on product ----------------
+DATA_URL_PNG = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+)
+
+
+class TestCustomUpsells:
+    def test_create_product_with_custom_upsells_and_retrieve(self, http, admin_headers):
+        name = f"TEST CU Prod {uuid.uuid4().hex[:6]}"
+        custom_upsells = [
+            {
+                "title": "Bonus Serum",
+                "price": 29.9,
+                "discount": 20,
+                "description": "Court desc",
+                "stock": 12,
+                "colors": [{"label": "Or", "hex": "#d4af37"}, {"label": "Noir", "hex": "#000000"}],
+                "images": [DATA_URL_PNG, DATA_URL_PNG],
+            }
+        ]
+        payload = {
+            "name": name, "category": "beaute", "brand": "TEST",
+            "price": 59.9, "images": [DATA_URL_PNG],
+            "description": "TEST", "stock": 5,
+            "custom_upsells": custom_upsells,
+        }
+        r = http.post(f"{API}/admin/products", headers=admin_headers, json=payload)
+        assert r.status_code == 200, r.text
+        slug = r.json()["slug"]
+
+        # GET product detail and check custom_upsells fully preserved
+        r2 = http.get(f"{API}/products/{slug}")
+        assert r2.status_code == 200
+        p = r2.json()
+        assert "custom_upsells" in p, "custom_upsells missing on PDP response"
+        assert isinstance(p["custom_upsells"], list) and len(p["custom_upsells"]) == 1
+        cu = p["custom_upsells"][0]
+        assert cu["title"] == "Bonus Serum"
+        assert cu["price"] == 29.9
+        assert cu["discount"] == 20
+        assert cu["stock"] == 12
+        assert cu["description"] == "Court desc"
+        assert isinstance(cu["colors"], list) and len(cu["colors"]) == 2
+        assert cu["colors"][0]["label"] == "Or" and cu["colors"][0]["hex"] == "#d4af37"
+        assert isinstance(cu["images"], list) and len(cu["images"]) == 2
+        assert cu["images"][0].startswith("data:image/")
+
+        # cleanup
+        http.delete(f"{API}/admin/products/{slug}", headers=admin_headers)
+
+
+# ---------------- NEW: Bundle custom price / images / colors / stock ----------------
+class TestBundleCustomFields:
+    def _seed_products(self, http, admin_headers):
+        slugs = []
+        for i in range(2):
+            payload = {
+                "name": f"TEST BundleProd {uuid.uuid4().hex[:6]}",
+                "category": "mode", "brand": "TEST",
+                "price": 40.0 + i, "images": [DATA_URL_PNG],
+                "description": "TEST", "stock": 5,
+            }
+            r = http.post(f"{API}/admin/products", headers=admin_headers, json=payload)
+            assert r.status_code == 200
+            slugs.append(r.json()["slug"])
+        return slugs
+
+    def test_create_bundle_with_custom_fields_and_retrieve(self, http, admin_headers):
+        prod_slugs = self._seed_products(http, admin_headers)
+        try:
+            body = {
+                "name": f"TEST Bundle {uuid.uuid4().hex[:5]}",
+                "description": "TEST bundle desc",
+                "product_slugs": prod_slugs,
+                "discount_pct": 15,
+                "custom_price": 55.0,
+                "stock": 7,
+                "colors": [{"label": "Beige", "hex": "#f5f5dc"}],
+                "images": [DATA_URL_PNG, DATA_URL_PNG],
+                "active": True,
+            }
+            r = http.post(f"{API}/admin/bundles", headers=admin_headers, json=body)
+            assert r.status_code == 200, r.text
+            created = r.json()
+            slug = created["slug"]
+
+            # GET bundle detail: price should equal custom_price
+            r2 = http.get(f"{API}/bundles/{slug}")
+            assert r2.status_code == 200
+            b = r2.json()
+            assert b["price"] == 55.0, f"price {b['price']} != custom_price 55.0"
+            assert b["stock"] == 7
+            assert isinstance(b["colors"], list) and b["colors"][0]["label"] == "Beige"
+            assert isinstance(b["images"], list) and len(b["images"]) == 2
+            # cover image should equal first uploaded image
+            assert b["image"] == b["images"][0]
+
+            # PUT update: change custom_price and stock
+            body["custom_price"] = 40.0
+            body["stock"] = 3
+            r3 = http.put(f"{API}/admin/bundles/{slug}", headers=admin_headers, json=body)
+            assert r3.status_code == 200
+            r4 = http.get(f"{API}/bundles/{slug}")
+            assert r4.status_code == 200
+            b2 = r4.json()
+            assert b2["price"] == 40.0
+            assert b2["stock"] == 3
+
+            # cleanup bundle
+            http.delete(f"{API}/admin/bundles/{slug}", headers=admin_headers)
+        finally:
+            for s in prod_slugs:
+                http.delete(f"{API}/admin/products/{s}", headers=admin_headers)
+
+    def test_bundle_without_custom_price_uses_discount(self, http, admin_headers):
+        prod_slugs = self._seed_products(http, admin_headers)
+        try:
+            body = {
+                "name": f"TEST Bundle NP {uuid.uuid4().hex[:5]}",
+                "description": "no custom price",
+                "product_slugs": prod_slugs,
+                "discount_pct": 10,
+                "custom_price": None,
+                "stock": 2,
+                "colors": [],
+                "images": [],
+                "active": True,
+            }
+            r = http.post(f"{API}/admin/bundles", headers=admin_headers, json=body)
+            assert r.status_code == 200
+            slug = r.json()["slug"]
+            b = http.get(f"{API}/bundles/{slug}").json()
+            # price = full * 0.9
+            assert b["price"] == round(b["full_price"] * 0.9, 2)
+            http.delete(f"{API}/admin/bundles/{slug}", headers=admin_headers)
+        finally:
+            for s in prod_slugs:
+                http.delete(f"{API}/admin/products/{s}", headers=admin_headers)
+
+
 # ---------------- Admin login smoke (bug fix regression) ----------------
 class TestAdminLoginRegression:
     def test_admin_login_returns_admin_role(self, http):

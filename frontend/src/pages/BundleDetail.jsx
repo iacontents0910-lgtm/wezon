@@ -10,15 +10,17 @@ export default function BundleDetail() {
   const navigate = useNavigate();
   const { addToCart } = useStore();
   const [b, setB] = useState(null);
+  const [mainImg, setMainImg] = useState(0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    api.get(`/bundles/${slug}`).then(({ data }) => setB(data)).catch(() => navigate("/boutique"));
+    api.get(`/bundles/${slug}`).then(({ data }) => { setB(data); setMainImg(0); }).catch(() => navigate("/boutique"));
   }, [slug]);
 
   if (!b) return <div className="spinner" />;
 
-  const addBundle = () => addToCart({ product_id: `bundle-${b.slug}`, name: `Pack — ${b.name}`, price: b.price, image: b.image, variant: `${b.products.length} produits`, qty: 1 });
+  const gallery = (b.images && b.images.length) ? b.images : b.products.map((p) => p.images[0]);
+  const addBundle = () => addToCart({ product_id: `bundle-${b.slug}`, name: `Pack — ${b.name}`, price: b.price, image: gallery[0], variant: `${b.products.length} produits`, qty: 1 });
   const buyNow = () => { addBundle(); navigate("/checkout"); };
 
   return (
@@ -26,7 +28,14 @@ export default function BundleDetail() {
       <div className="breadcrumb"><Link to="/">Accueil</Link><span>/</span><Link to="/boutique">Packs</Link><span>/</span><span style={{ color: "var(--blanc)" }}>{b.name}</span></div>
 
       <div className="pdp-grid">
-        <div className="pdp-main-img" style={{ cursor: "default" }} data-testid="bundle-hero-img"><img src={b.image} alt={b.name} /></div>
+        <div>
+          <div className="pdp-main-img" style={{ cursor: "default" }} data-testid="bundle-hero-img"><img src={gallery[mainImg]} alt={b.name} /></div>
+          {gallery.length > 1 && (
+            <div className="pdp-thumbs">
+              {gallery.map((img, i) => <img key={i} src={img} alt="" className={`thumb ${i === mainImg ? "active" : ""}`} onClick={() => setMainImg(i)} data-testid={`bundle-thumb-${i}`} />)}
+            </div>
+          )}
+        </div>
         <div>
           <span className="pdp-cat" style={{ fontFamily: "var(--font-mono)", fontSize: 11, textTransform: "uppercase", color: "var(--or-dim)" }}>Pack Wezon · {b.products.length} produits</span>
           <h1 className="pdp-title" data-testid="bundle-title">{b.name}</h1>
@@ -34,6 +43,12 @@ export default function BundleDetail() {
             <StarRating value={b.rating} /> <span style={{ fontSize: 13 }}>{b.rating} · {b.reviews_count} avis</span>
           </div>
           <p style={{ color: "var(--pierre)", marginTop: 14 }}>{b.description}</p>
+          {b.colors?.length > 0 && (
+            <div className="variant-group" style={{ marginTop: 16 }}><label>Couleurs composées</label>
+              <div className="swatches">{b.colors.map((c, i) => <span key={i} className="swatch-color" style={{ background: c.hex }} title={c.label} />)}</div>
+            </div>
+          )}
+          {b.stock > 0 && <div className="urgency" style={{ marginTop: 12 }}><div className="u"><span className="dot" /> {b.stock} packs en stock</div></div>}
           <div className="pdp-price-row">
             <span className="now" data-testid="bundle-price">{b.price.toFixed(2)} €</span>
             <span className="old">{b.full_price.toFixed(2)} €</span>

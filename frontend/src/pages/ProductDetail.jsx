@@ -218,10 +218,33 @@ export default function ProductDetail() {
       </div>
 
       {/* FREQUENTLY BOUGHT / UPSELLS */}
-      {p.upsell_products?.length > 0 && (
+      {(p.upsell_products?.length > 0 || p.custom_upsells?.length > 0) && (
         <section className="pad" style={{ paddingBottom: 40 }}>
           <div className="section-head"><div><span className="eyebrow">Complète ton look</span><h2>Fréquemment achetés ensemble</h2></div></div>
-          <div className="product-grid">{p.upsell_products.map((c) => <ProductCard key={c.slug} p={c} />)}</div>
+          {p.custom_upsells?.length > 0 && (
+            <div className="product-grid" style={{ marginBottom: p.upsell_products?.length ? 26 : 0 }}>
+              {p.custom_upsells.map((u, i) => {
+                const final = u.discount > 0 ? u.price * (1 - u.discount / 100) : u.price;
+                return (
+                  <div className="pcard" key={i} data-testid={`custom-upsell-card-${i}`}>
+                    <div className="pcard-badges">{u.discount > 0 && <span className="pcard-badge">-{u.discount}%</span>}</div>
+                    <div className="pcard-media">{u.images?.[0] && <img src={u.images[0]} alt={u.title} />}</div>
+                    <div className="pcard-body">
+                      <span className="pcard-cat">Suggestion Wezon</span>
+                      <h3>{u.title}</h3>
+                      {u.description && <p style={{ fontSize: 12, color: "var(--pierre)", marginTop: 6 }}>{u.description}</p>}
+                      {u.colors?.length > 0 && <div className="swatches" style={{ marginTop: 8 }}>{u.colors.map((c, ci) => <span key={ci} className="swatch-color" style={{ width: 22, height: 22, background: c.hex }} title={c.label} />)}</div>}
+                      <div className="pcard-price"><span className="now">{final.toFixed(2)} €</span>{u.discount > 0 && <span className="old">{u.price.toFixed(2)} €</span>}</div>
+                      <div className="pcard-add">
+                        <button className="btn btn-outline" disabled={u.stock <= 0} data-testid={`custom-upsell-add-${i}`} onClick={() => addToCart({ product_id: `upsell-${p.slug}-${i}`, name: u.title, price: Number(final.toFixed(2)), image: u.images?.[0], qty: 1 })}>{u.stock <= 0 ? "Épuisé" : "Ajouter au panier"}</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {p.upsell_products?.length > 0 && <div className="product-grid">{p.upsell_products.map((c) => <ProductCard key={c.slug} p={c} />)}</div>}
         </section>
       )}
 

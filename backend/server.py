@@ -173,13 +173,18 @@ class ProductIn(BaseModel):
     stock: int = 0
     featured: bool = False
     upsells: List[str] = []
+    custom_upsells: List[dict] = []
 
 class BundleIn(BaseModel):
     name: str
     description: str = ""
     image: Optional[str] = None
+    images: List[str] = []
     product_slugs: List[str] = []
     discount_pct: float = 15.0
+    custom_price: Optional[float] = None
+    stock: int = 0
+    colors: List[dict] = []
     active: bool = True
 
 class ImportIn(BaseModel):
@@ -371,6 +376,7 @@ async def get_product(slug: str):
         p["upsell_products"] = [enrich(u) for u in ups]
     else:
         p["upsell_products"] = p["complementary"]
+    p["custom_upsells"] = p.get("custom_upsells", [])
     reviews = await db.reviews.find({"product_slug": slug}, {"_id": 0}).sort("created_at", -1).to_list(100)
     p["reviews"] = reviews
     return p
@@ -584,8 +590,19 @@ async def build_bundle(b):
     b["products"] = prods
     full = sum(p["price"] for p in prods)
     b["full_price"] = round(full, 2)
-    b["price"] = round(full * (1 - b.get("discount_pct", 0) / 100), 2)
-    b["saving"] = round(full - b["price"], 2)
+    if b.get("custom_price") is not None:
+        b["price"] = round(float(b["custom_price"]), 2)
+    else:
+        b["price"] = round(full * (1 - b.get("discount_pct", 0) / 100), 2)
+    b["saving"] = round(max(0, full - b["price"]), 2)
+    b.setdefault("images", [])
+    b.setdefault("colors", [])
+    b.setdefault("stock", 0)
+    # cover image: custom uploaded image first, else first product image
+    if b.get("images"):
+        b["image"] = b["images"][0]
+    elif not b.get("image") and prods:
+        b["image"] = prods[0]["images"][0]
     # aggregated reviews + rating from the bundle's products
     slugs = b.get("product_slugs", [])
     reviews = await db.reviews.find({"product_slug": {"$in": slugs}}, {"_id": 0}).sort("created_at", -1).to_list(60)

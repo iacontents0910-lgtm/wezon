@@ -2,8 +2,9 @@ import React, { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { Plus, Pencil, Trash2, X, Package } from "lucide-react";
 import { toast } from "sonner";
+import { ImageUploader, ColorEditor } from "@/components/AdminFields";
 
-const EMPTY = { name: "", description: "", product_slugs: [], discount_pct: 15, active: true };
+const EMPTY = { name: "", description: "", product_slugs: [], discount_pct: 15, active: true, images: [], colors: [], custom_price: "", stock: 0 };
 
 export default function AdminBundles() {
   const [bundles, setBundles] = useState([]);
@@ -18,13 +19,13 @@ export default function AdminBundles() {
   useEffect(() => { load(); }, []);
 
   const openNew = () => { setForm(EMPTY); setModal("new"); };
-  const openEdit = (b) => { setForm({ name: b.name, description: b.description, product_slugs: b.product_slugs, discount_pct: b.discount_pct, active: b.active }); setModal(b.slug); };
+  const openEdit = (b) => { setForm({ name: b.name, description: b.description, product_slugs: b.product_slugs, discount_pct: b.discount_pct, active: b.active, images: b.images || [], colors: b.colors || [], custom_price: b.custom_price || "", stock: b.stock || 0 }); setModal(b.slug); };
   const toggle = (slug) => setForm((f) => ({ ...f, product_slugs: f.product_slugs.includes(slug) ? f.product_slugs.filter((s) => s !== slug) : [...f.product_slugs, slug] }));
 
   const save = async (e) => {
     e.preventDefault();
     if (form.product_slugs.length < 2) { toast.error("Sélectionnez au moins 2 produits"); return; }
-    const payload = { ...form, discount_pct: Number(form.discount_pct) };
+    const payload = { ...form, discount_pct: Number(form.discount_pct), stock: Number(form.stock) || 0, custom_price: form.custom_price ? Number(form.custom_price) : null };
     try {
       if (modal === "new") await api.post("/admin/bundles", payload);
       else await api.put(`/admin/bundles/${modal}`, payload);
@@ -66,6 +67,9 @@ export default function AdminBundles() {
             <div className="field" style={{ marginBottom: 16 }}><label>Nom du pack</label><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required data-testid="bf-name" /></div>
             <div className="field" style={{ marginBottom: 16 }}><label>Description</label><textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
             <div className="form-row"><div className="field"><label>Remise (%)</label><input type="number" value={form.discount_pct} onChange={(e) => setForm({ ...form, discount_pct: e.target.value })} data-testid="bf-discount" /></div><div className="field"><label>Statut</label><select value={form.active ? "1" : "0"} onChange={(e) => setForm({ ...form, active: e.target.value === "1" })}><option value="1">Actif</option><option value="0">Masqué</option></select></div></div>
+            <div className="form-row"><div className="field"><label>Prix personnalisé (€) — laisser vide pour calcul auto</label><input type="number" step="0.01" value={form.custom_price} onChange={(e) => setForm({ ...form, custom_price: e.target.value })} data-testid="bf-price" /></div><div className="field"><label>Stock du pack</label><input type="number" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} data-testid="bf-stock" /></div></div>
+            <div className="field" style={{ marginBottom: 16 }}><label>Couleurs composées</label><ColorEditor colors={form.colors} onChange={(c) => setForm({ ...form, colors: c })} testid="bf-color" /></div>
+            <div className="field" style={{ marginBottom: 16 }}><label>Images du pack (4–5)</label><ImageUploader images={form.images} onChange={(imgs) => setForm({ ...form, images: imgs })} max={5} testid="bf-img" hint="Importez 4 à 5 images du pack" /></div>
             <div className="field" style={{ marginBottom: 16 }}>
               <label>Produits du pack ({form.product_slugs.length} sélectionné(s))</label>
               <div style={{ maxHeight: 200, overflowY: "auto", border: "1px solid var(--line-strong)", borderRadius: 8, padding: 10 }} data-testid="bundle-products">

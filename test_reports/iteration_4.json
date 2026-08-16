@@ -1,0 +1,35 @@
+{
+  "summary": "Tested WEZON new features: (A) custom_upsells on products and (B) custom fields on Packs & Bundles. Backend: 36/36 pytest cases pass, including 3 new (TestCustomUpsells + TestBundleCustomFields x2). POST /api/admin/products persists custom_upsells (title/price/discount/description/stock/colors[label,hex]/images[data URL]) and GET /api/products/{slug} returns them unchanged. POST /api/admin/bundles accepts custom_price, stock, colors, images; GET /api/bundles/{slug} returns price==custom_price when provided, price=full*(1-discount_pct/100) otherwise, image==images[0] (cover), stock+colors preserved. PUT /api/admin/bundles updates all fields. Frontend E2E (Playwright, admin logged in with admin@wezon.com/Admin@2026): (1) /admin/produits → 'Nouveau produit' → filled pf-name/pf-price + main image (image-upload-input), clicked add-custom-upsell → filled cu-title-0..cu-desc-0, added color 'Or' via cu-color-0-label + cu-color-0-add (chip cu-color-0-chip-Or), uploaded cu-img-0-input, saved with pf-save → product appeared in admin table (admin-product-test-cu-892073). PDP /produit/{slug} renders custom-upsell-card-0 with 'Bonus Serum Or', -20% badge, discounted price 23.92 €, old price 29.90 €, and custom-upsell-add-0 button; pdp-countdown still present (regression OK). (2) Admin bundles route is /admin/packs (NOT /admin/bundles) — 'Nouveau pack' modal exposes bf-name/bf-price/bf-stock/bf-color-*/bf-img-* and bf-save. Created pack with 2 products + custom_price=55 + stock=7 + Beige color + uploaded image → slug test-pack-892073 visible in admin bundle grid. (3) /pack/{bslug} shows bundle-title, bundle-price '55.00 €' (custom price honored), '7 packs en stock' line, 1 swatch-color. (4) Existing bundle /pack/pack-rituel-beaute still renders (bundle-title 'Pack Rituel Beauté'). Cleaned up: test product + test bundle deleted. No console errors on happy path. Recurrent minor: <span> inside <option> hydration warning in ProductDetail rating select (from iteration 1-3) still present but not blocking.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin routing", "issues": ["Admin bundles route is /admin/packs while the review_request mentioned /admin/bundles as a candidate. Keep in mind for docs/testids; consider adding a /admin/bundles alias for consistency."]},
+      {"screen": "Product detail (rating select)", "issues": ["Persisting hydration warning: '<span> cannot be a child of <option>' in ProductDetail.jsx rating select — replace wrapped expression with plain string."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional) Add /admin/bundles alias route pointing to the same page as /admin/packs to match documented testing paths.",
+    "Fix <span> inside <option> hydration warning in /app/frontend/src/pages/ProductDetail.jsx (rating select) — replace wrapped span with plain string."
+  ],
+  "critical_code_review_comments": [
+    "ImageUploader stores data-URL images (base64) directly in Mongo product/bundle docs. With 4–5 images per custom upsell + product cover + bundle images, a single product doc can approach several MB. Recommend server-side size validation OR moving uploads to /uploads static and storing URLs only.",
+    "build_bundle uses `if b.get('custom_price')` — falsy 0 would fall through to discount computation. If admin ever wants a 0€ pack (free promo), this would fail silently. Consider `if b.get('custom_price') is not None`.",
+    "AdminBundles frontend sends `custom_price: form.custom_price ? Number(...) : null`, which is fine, but discount_pct is stored even when custom_price is set — the UI still shows '-{discount_pct}%' badge on admin card which becomes misleading when the real price comes from custom_price. Consider hiding discount badge or recomputing when custom_price is present."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (36/36)", "frontend": "100% (12/12 scenarios)"},
+  "seed_data_creation": "Created and deleted admin product 'TEST CU 892073' (slug test-cu-892073) and admin bundle 'TEST Pack 892073' (slug test-pack-892073). Backend tests created and deleted TEST_ products/bundles (all cleaned up). NOTE: analytics.reset flag is still true from previous iteration (settings doc has reset=true); demo baseline for KPIs remains zero unless main agent re-seeds.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin admin@wezon.com / Admin@2026 (verified via /admin/login).",
+  "context_for_next_testing_agent": "Admin bundles URL is /admin/packs (NOT /admin/bundles). New product-upsell testids: add-custom-upsell, custom-upsell-{i}, del-custom-upsell-{i}, cu-title/price/discount/stock/desc-{i}, cu-color-{i}-label, cu-color-{i}-hex, cu-color-{i}-add, cu-color-{i}-chip-{label}, cu-img-{i}-input, cu-img-{i}-thumbs, cu-img-{i}-zone, custom-upsell-card-{i}, custom-upsell-add-{i}. Bundle form testids: bf-name, bf-price (custom_price), bf-stock, bf-discount, bf-color-label, bf-color-hex, bf-color-add, bf-color-chip-{label}, bf-img-input/zone/thumbs, bp-{slug}, bf-save; bundle detail testids: bundle-title, bundle-price, bundle-hero-img, bundle-thumb-{i}. Backend model: ProductIn.custom_upsells: List[dict], BundleIn.custom_price/stock/colors/images. build_bundle sets b['image']=b['images'][0] when uploaded images exist. Tiny 1x1 PNG at /tmp/tiny.png used as image fixture.",
+  "rca_of_the_issue": "No new bugs found. All new backend fields persist correctly and are surfaced on the UI as designed."
+}
