@@ -82,3 +82,16 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Boutons Google sur Connexion et Inscription, en parallèle de l'e-mail/mot de passe.
 - Retour web (session_id dans l'URL) + démarrage à froid / lien profond sur mobile gérés.
 - Le compte existant avec le même e-mail est réutilisé (pas de doublon), avatar Google récupéré.
+
+## Sécurisation & conformité (juin 2026) — terminé côté code
+- Commandes : SHIPPED → DELIVERED → AWAITING_RECEIPT_CONFIRMATION → RECEIPT_CODE_SUBMITTED → RECEIPT_CONFIRMED → PAYMENT_ELIGIBLE → ADMIN_APPROVED → SELLER_PAID. Le serveur bloque tout versement vendeur sans code de réception validé.
+- Code de réception : 6 chiffres, à usage unique (consommation atomique), 5 essais max puis blocage ; visible seulement par l'acheteur ; saisi par le vendeur ; bouton « Envoyer mon code » qui le poste dans le chat (événement de commande).
+- Déclaration vendeur obligatoire (3 cases), PDF généré côté serveur (reportlab) avec référence, versions, IP, empreinte SHA-256 ; nouvelle version après la vente (avec l'identifiant de commande). Accessible à l'acheteur après la confirmation de réception.
+- Justificatifs de propriété privés (PDF/JPG/PNG/WebP, 10 Mo) : stockage privé et liens signés 10 min ; accès : propriétaire + super_admin/admin/moderator.
+- Modération renforcée : attente, demande/acceptation/refus de documents, demande d'informations, suspension, retrait, risque ; collection moderation_history + journal d'audit.
+- Signalements d'annonces (7 motifs), signalement automatique en risque pour vol/contrefaçon/fausse propriété/document suspect.
+- Admin : Utilisateurs, Annonces & vérifications (dossier), Signalements, Décharges, Commandes, Fonds bloqués ; Paramètres → informations légales.
+- Photos : sélection multiple, appareil photo, compression (1600 px JPEG), progression, nouvel essai, réorganisation, gestion des permissions.
+- Thème Clair / Sombre / Auto, conservé (Compte → Apparence).
+- Google Auth : gestion de l'annulation et du « dismiss » sur Android, schéma kwabo://.
+- Backlog : FedaPay production, SMS OTP réel, validation juridique des CGU (Bénin).

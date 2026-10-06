@@ -8,20 +8,28 @@ import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, Notice, Pill, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { api, fileUrl } from "@/src/api";
+import { openSecureDocument } from "@/src/secure";
 import { fcfa } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
 const MILESTONES: [string, string, string][] = [
-  ["FUNDS_HELD", "Paiement sécurisé", "cash-lock"],
-  ["SELLER_NOTIFIED", "Vendeur informé", "store-check-outline"],
+  ["FUNDS_HELD", "Paiement sécurisé (fonds bloqués)", "cash-lock"],
   ["SHIPPED", "Expédié ou remis", "truck-delivery-outline"],
-  ["RECEIVED_CONFIRMED", "Réception confirmée", "package-variant-closed-check"],
-  ["COMPLETED", "Vendeur payé", "check-circle-outline"],
+  ["AWAITING_RECEIPT_CONFIRMATION", "Livré — attente du code", "package-variant"],
+  ["RECEIPT_CONFIRMED", "Réception confirmée par code", "package-variant-closed-check"],
+  ["PAYMENT_ELIGIBLE", "Paiement vendeur éligible", "cash-check"],
+  ["SELLER_PAID", "Vendeur payé (validé par KWABO)", "check-circle-outline"],
 ];
+// legacy statuses from the previous workflow
+const ALIASES: Record<string, string[]> = {
+  DELIVERED: ["AWAITING_RECEIPT_CONFIRMATION"],
+  RECEIVED_CONFIRMED: ["AWAITING_RECEIPT_CONFIRMATION", "RECEIPT_CONFIRMED"],
+  COMPLETED: ["AWAITING_RECEIPT_CONFIRMATION", "RECEIPT_CONFIRMED", "PAYMENT_ELIGIBLE", "SELLER_PAID"],
+};
 const ACTION_LABEL: Record<string, string> = {
   SHIPPED: "J'ai remis / expédié l'article",
   ORDER_PROCESSING: "Marquer en préparation",
-  RECEIVED_CONFIRMED: "Confirmer la réception",
+  DELIVERED: "Marquer comme livré",
 };
 
 export default function Commande() {
@@ -47,13 +55,50 @@ export default function Commande() {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeErr, setCodeErr] = useState<string | null>(null);
 
   const o = q.data;
   if (!o) return <View style={{ flex: 1, backgroundColor: colors.surface }}><AppHeader title="Commande" back /><ActivityIndicator color={colors.brandPrimary} style={{ marginTop: 40 }} /></View>;
 
-  const reached = new Set(o.timeline.map((t: any) => t.status));
+  const reached = new Set<string>();
+  o.timeline.forEach((t: any) => { reached.add(t.status); (ALIASES[t.status] || []).forEach((s) => reached.add(s)); });
   const order = MILESTONES.map(([s]) => s);
   const currentIdx = Math.max(...order.map((s, i) => (reached.has(s) ? i : -1)));
+
+  const sendCode = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<{ conversation_id: string }>(`/orders/${id}/send-code`);
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+      await q.refetch();
+      toast("Code envoyé dans la conversation");
+      router.push(`/chat/${r.conversation_id}`);
+    } catch (e: any) { toast(e.message || "Envoi impossible"); }
+    finally { setBusy(false); }
+  };
+  const openChat = async () => {
+    try {
+      const cid = o.conversation_id || (await api.post<{ conversation_id: string }>("/conversations", { listing_id: o.listing_id })).conversation_id;
+      router.push(`/chat/${cid}`);
+    } catch (e: any) { toast(e.message || "Conversation indisponible"); }
+  };
+  const submitCode = async () => {
+    setBusy(true);
+    setCodeErr(null);
+    try {
+      await api.post(`/orders/${id}/receipt-code`, { code: codeInput });
+      setCodeInput("");
+      await q.refetch();
+      qc.invalidateQueries({ queryKey: ["sales"] });
+      toast("Réception confirmée · paiement éligible");
+    } catch (e: any) { setCodeErr(e.message || "Code refusé"); await q.refetch(); }
+    finally { setBusy(false); }
+  };
+  const downloadDecl = async () => {
+    try { await openSecureDocument(`/orders/${id}/declaration/link`); }
+    catch (e: any) { toast(e.message || "Document indisponible"); }
+  };
 
   const doTransition = async (to: string) => {
     setBusy(true);
@@ -135,12 +180,49 @@ export default function Commande() {
         {o.status === "REFUNDED" ? <Notice tone="success" icon="cash-refund">Vous avez été remboursé(e).</Notice> : null}
         {o.status === "CANCELLED" ? <Notice tone="error" icon="close-circle-outline">Commande annulée.</Notice> : null}
 
-        {/* Pickup code */}
-        {o.delivery_mode === "hand" && o.funds_locked && !special ? (
-          <View style={styles.code}>
-            <Text variant="caption" muted>Code de remise en main propre</Text>
-            <Text variant="display" color={colors.brandSecondary} style={{ letterSpacing: 6 }}>{o.pickup_code}</Text>
-            <Text variant="caption" muted style={{ textAlign: "center" }}>{isBuyer ? "Donnez ce code au vendeur une fois l'article reçu." : "Demandez ce code à l'acheteur à la remise."}</Text>
+        {/* Receipt code — buyer */}
+        {isBuyer && o.receipt_code && !special ? (
+          <View style={styles.code} testID="receipt-code-card">
+            <Text variant="label" color={colors.brandPrimary}>🔐 Code de réception</Text>
+            <Text variant="display" color={colors.brandSecondary} style={{ letterSpacing: 6 }} testID="receipt-code">{o.receipt_code}</Text>
+            <Text variant="caption" muted style={{ textAlign: "center" }}>Ne transmettez ce code au vendeur qu'après avoir reçu et vérifié l'article. Il est à usage unique.</Text>
+            <View style={{ alignSelf: "stretch", gap: spacing.sm, marginTop: spacing.sm }}>
+              {o.can_send_code ? <Button title="Envoyer mon code de réception" kind="secure" onPress={sendCode} loading={busy} full testID="send-code" /> : null}
+              <Button title="💬 Chat avec le vendeur" kind="ghost" onPress={openChat} full testID="chat-seller" />
+            </View>
+          </View>
+        ) : null}
+        {/* Receipt code — seller */}
+        {o.my_role === "seller" && o.can_submit_code ? (
+          <View style={styles.code} testID="seller-code-card">
+            <Text variant="label" color={colors.brandPrimary}>Valider la remise</Text>
+            <Text variant="caption" muted style={{ textAlign: "center" }}>Saisissez le code de réception que l'acheteur vous transmet. Le paiement reste bloqué tant que le code n'est pas validé.</Text>
+            <TextInput value={codeInput} onChangeText={(t) => setCodeInput(t.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="••••••" placeholderTextColor={colors.muted} style={[styles.input, styles.codeInput]} testID="code-input" />
+            {codeErr ? <Text variant="caption" color={colors.error}>{codeErr}</Text> : null}
+            <Text variant="caption" muted>{o.code_attempts_left} essai(s) restant(s)</Text>
+            <View style={{ alignSelf: "stretch", gap: spacing.sm }}>
+              <Button title="Valider le code de réception" kind="secure" onPress={submitCode} loading={busy} disabled={codeInput.length !== 6} full testID="submit-code" />
+              <Button title="💬 Chat avec l'acheteur" kind="ghost" onPress={openChat} full testID="chat-buyer" />
+            </View>
+          </View>
+        ) : null}
+        {o.code_locked && !o.receipt_confirmed ? <View style={{ marginTop: spacing.md }}><Notice tone="error" icon="lock-alert-outline">Code bloqué après trop d'essais erronés. L'équipe KWABO va vérifier la commande.</Notice></View> : null}
+        {o.receipt_confirmed ? (
+          <View style={{ marginTop: spacing.md }}>
+            <Notice tone="success" icon="package-variant-closed-check">
+              {o.status === "PAYMENT_ELIGIBLE" ? "Réception confirmée par code. Paiement vendeur éligible — en attente de validation KWABO." : o.status === "SELLER_PAID" || o.status === "COMPLETED" ? "Réception confirmée. Vendeur payé." : "Réception confirmée par code."}
+            </Notice>
+          </View>
+        ) : null}
+        {/* Seller declaration document */}
+        {o.declaration?.available ? (
+          <View style={styles.docCard} testID="declaration-card">
+            <Icon name="file-document-outline" size={28} color={colors.brandPrimary} />
+            <View style={{ flex: 1 }}>
+              <Text variant="label">📄 Document de déclaration du vendeur</Text>
+              <Text variant="caption" muted>Réf. {o.declaration.reference}</Text>
+            </View>
+            <Button title="⬇️ Télécharger" kind="secondary" onPress={downloadDecl} testID="download-declaration" />
           </View>
         ) : null}
 
@@ -170,12 +252,12 @@ export default function Commande() {
         {/* Actions */}
         <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
           {(o.next_actions || []).filter((a: string) => ACTION_LABEL[a]).map((a: string) => (
-            <Button key={a} title={ACTION_LABEL[a]} kind={a === "RECEIVED_CONFIRMED" ? "secure" : "primary"} onPress={() => doTransition(a)} loading={busy} full testID={`action-${a}`} />
+            <Button key={a} title={ACTION_LABEL[a]} kind="primary" onPress={() => doTransition(a)} loading={busy} full testID={`action-${a}`} />
           ))}
           {isBuyer && (o.next_actions || []).includes("DISPUTED") ? (
             <Button title="Signaler un problème" kind="ghost" icon="alert-outline" onPress={() => setDisputeOpen(true)} full testID="open-dispute" />
           ) : null}
-          {isBuyer && o.status === "COMPLETED" && !o.rated ? (
+          {isBuyer && o.receipt_confirmed && !o.rated ? (
             <Button title="Noter le vendeur" kind="accent" icon="star-outline" onPress={() => setRateOpen(true)} full testID="rate-seller" />
           ) : null}
           {o.my_role === "seller" && o.status === "DISPUTED" && !o.seller_contested ? (
@@ -227,6 +309,8 @@ const useStyles = makeStyles((colors) => ({
   item: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.surfaceTertiary, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   code: { alignItems: "center", gap: 4, padding: spacing.lg, borderRadius: radius.md, backgroundColor: colors.brandTertiary, marginTop: spacing.md },
+  codeInput: { minHeight: 56, alignSelf: "stretch", textAlign: "center", fontSize: 24, letterSpacing: 8, marginVertical: spacing.sm },
+  docCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, marginTop: spacing.md },
   tdot: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   tline: { width: 2, flex: 1, minHeight: 20 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },

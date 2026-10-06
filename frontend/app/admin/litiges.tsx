@@ -50,7 +50,7 @@ export default function Litiges() {
             <Button title="Ouvrir le fil du litige" kind="ghost" icon="forum-outline" onPress={() => router.push(`/litige/${item.order_id}`)} full style={{ marginTop: spacing.sm }} testID={`thread-${item.order_id}`} />
             <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.md }}>
               <Button title="Rembourser l'acheteur" kind="accent" onPress={() => resolve(item.order_id, "refund")} style={{ flex: 1 }} testID={`refund-${item.order_id}`} />
-              <Button title="Payer le vendeur" kind="primary" onPress={() => resolve(item.order_id, "release")} style={{ flex: 1 }} testID={`release-${item.order_id}`} />
+              <Button title="Donner raison au vendeur" kind="primary" onPress={() => resolve(item.order_id, "release")} style={{ flex: 1 }} testID={`release-${item.order_id}`} />
             </View>
           </View>
         )}

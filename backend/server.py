@@ -188,7 +188,14 @@ DEFAULT_SETTINGS = {
     "protection_hours": 72,
     "four_eyes_threshold": 300000,
     "version": 1,
+    # legal info printed on seller declarations (editable by super admin)
+    "company_name": "Digi Multi Services",
+    "company_rccm": "", "company_ifu": "", "company_address": "",
+    "company_phone": "", "company_email": "",
+    "terms_version": "CGU-2026-06",
 }
+TEXT_SETTINGS = {"company_name", "company_rccm", "company_ifu", "company_address",
+                 "company_phone", "company_email", "terms_version"}
 
 
 async def get_settings() -> dict:
@@ -280,6 +287,9 @@ class ListingIn(BaseModel):
     attributes: dict = {}
     photos: List[str] = []
     quantity: int = 1
+    serial_number: str = ""
+    declarations: dict = {}
+    proof_doc_ids: List[str] = []
 
 
 class MessageIn(BaseModel):
@@ -519,7 +529,8 @@ async def get_listing(listing_id: str, viewer: Optional[dict] = Depends(optional
     if not l:
         raise HTTPException(status_code=404, detail="Annonce introuvable")
     seller = await db.users.find_one({"user_id": l["seller_id"]}, {"suspended": 1, "_id": 0})
-    if seller and seller.get("suspended") and not (viewer and (viewer["user_id"] == l["seller_id"] or viewer.get("role") in STAFF_ROLES)):
+    privileged = viewer and (viewer["user_id"] == l["seller_id"] or viewer.get("role") in STAFF_ROLES)
+    if not privileged and ((seller and seller.get("suspended")) or l.get("status") in ("suspended", "removed", "on_hold")):
         raise HTTPException(status_code=404, detail="Annonce indisponible")
     await db.listings.update_one({"listing_id": listing_id}, {"$inc": {"views": 1}})
     l["views"] = l.get("views", 0) + 1
@@ -532,8 +543,20 @@ async def get_listing(listing_id: str, viewer: Optional[dict] = Depends(optional
 
 
 @api.post("/listings")
-async def create_listing(body: ListingIn, user: dict = Depends(get_user)):
+async def create_listing(body: ListingIn, request: Request, user: dict = Depends(get_user)):
     ensure_active(user)
+    missing = [k for k in domain.DECLARATIONS if body.declarations.get(k) is not True]
+    if missing:
+        raise HTTPException(status_code=400,
+                            detail="Vous devez accepter les trois déclarations du vendeur pour publier.")
+    if body.quantity < 1 or body.price < 500:
+        raise HTTPException(status_code=400, detail="Prix ou quantité invalide.")
+    proofs = []
+    if body.proof_doc_ids:
+        proofs = await db.ownership_docs.find(
+            {"doc_id": {"$in": body.proof_doc_ids}, "owner_id": user["user_id"], "listing_id": None}, NO_ID).to_list(20)
+        if len(proofs) != len(set(body.proof_doc_ids)):
+            raise HTTPException(status_code=400, detail="Justificatif invalide.")
     f = trust_facts(user)
     lvl = domain.trust_level(f)
     limit = domain.LIMITS_BY_LEVEL[lvl]["maxActiveListings"]
@@ -543,12 +566,22 @@ async def create_listing(body: ListingIn, user: dict = Depends(get_user)):
         raise HTTPException(status_code=403,
                             detail=f"Votre niveau de confiance autorise {limit} annonce(s). Vérifiez votre identité pour publier plus.")
     lid = new_id("lst")
+    data = body.dict(exclude={"declarations", "proof_doc_ids"})
     doc = {
-        "listing_id": lid, "seller_id": user["user_id"], **body.dict(),
+        "listing_id": lid, "seller_id": user["user_id"], **data,
         "status": "pending", "views": 0, "favs": 0, "sold": False,
+        "documents_status": "DOCUMENTS_SUBMITTED" if proofs else "DOCUMENTS_NOT_REQUESTED",
+        "has_proof": bool(proofs), "risk_flag": False, "reports_count": 0,
         "created_at": now_iso(), "deleted_at": None,
     }
     await db.listings.insert_one(doc)
+    if proofs:
+        await db.ownership_docs.update_many({"doc_id": {"$in": body.proof_doc_ids}}, {"$set": {"listing_id": lid}})
+    decl = await compliance.create_declaration(user, doc, request, has_proof=bool(proofs))
+    await db.listings.update_one({"listing_id": lid}, {"$set": {"declaration_id": decl["declaration_id"]}})
+    doc["declaration_id"] = decl["declaration_id"]
+    await compliance.add_history(user, doc, "listing.create", "Publication avec déclaration vendeur",
+                                 None, "pending", None, doc["documents_status"], body.proof_doc_ids)
     await notify(user["user_id"], "Annonce en modération",
                  f"« {body.title} » sera visible après validation.", f"/mes-annonces")
     return await listing_out(doc, user)
@@ -804,9 +837,10 @@ async def order_out(o: dict) -> dict:
     listing = await db.listings.find_one({"listing_id": o["listing_id"]}, NO_ID)
     buyer = await db.users.find_one({"user_id": o["buyer_id"]}, NO_ID)
     seller = await db.users.find_one({"user_id": o["seller_id"]}, NO_ID)
-    out = {k: v for k, v in o.items() if k != "_id"}
+    out = {k: v for k, v in o.items() if k not in ("_id", "pickup_code")}
     out["status_label"] = domain.STATUS_LABELS.get(o["status"], o["status"])
     out["funds_locked"] = o["status"] in domain.FUNDS_LOCKED
+    out["receipt_confirmed"] = o["status"] in domain.RECEIPT_DONE
     out["listing"] = {"listing_id": listing["listing_id"], "title": listing["title"],
                       "photos": listing.get("photos", [])} if listing else None
     out["buyer"] = public_user(buyer)
@@ -829,17 +863,17 @@ async def create_order(body: OrderIn, user: dict = Depends(get_user)):
     s = await get_settings()
     breakdown = domain.compute_price(item_price, 1, delivery_fee, s["commission_bps"], s["collection_bps"])
     oid = new_id("ord")
-    code = f"{random.randint(1000, 9999)}"
     doc = {
         "order_id": oid, "listing_id": body.listing_id, "buyer_id": user["user_id"],
         "seller_id": listing["seller_id"], "item_price": item_price, "delivery_mode": body.delivery_mode,
         "delivery_fee": delivery_fee, "payment_method": body.payment_method,
-        "breakdown": breakdown, "status": "PAYMENT_PENDING", "pickup_code": code,
+        "breakdown": breakdown, "status": "PAYMENT_PENDING", "events": [],
         "dispute_reason": None, "rated": False,
         "timeline": [{"status": "PAYMENT_PENDING", "at": now_iso(), "by": "buyer"}],
         "created_at": now_iso(), "deleted_at": None,
     }
     await db.orders.insert_one(doc)
+    await compliance.issue_receipt_code(doc)
     return await order_out(doc)
 
 
@@ -857,9 +891,12 @@ async def ledger(entry_type: str, order_id: str, amount: int, account: str):
     })
 
 
-async def release_funds(o: dict, by: str = "system"):
-    """Create seller payout + ledger entries when escrow funds are released."""
-    await advance(o, "FUNDS_RELEASED", by)
+async def make_payment_eligible(o: dict):
+    """Called ONLY after the receipt code was validated server-side.
+    Creates a pending seller payout; funds stay held until an admin approves it."""
+    if o["status"] != "RECEIPT_CONFIRMED":
+        raise HTTPException(status_code=400, detail="Réception non confirmée : paiement bloqué.")
+    await advance(o, "PAYMENT_ELIGIBLE", "system")
     bd = o["breakdown"]
     seller = await db.users.find_one({"user_id": o["seller_id"]}, NO_ID)
     s = await get_settings()
@@ -875,10 +912,8 @@ async def release_funds(o: dict, by: str = "system"):
     await db.payouts.insert_one({k: v for k, v in payout.items()})
     await ledger("commission", o["order_id"], bd["commission"], "kwabo_revenue")
     await ledger("payout", o["order_id"], amount, "seller_payable")
-    await advance(o, "COMPLETED", by)
-    await db.users.update_one({"user_id": o["seller_id"]}, {"$inc": {"completed_sales": 1}})
-    await notify(o["seller_id"], "Vous êtes payé !",
-                 f"Fonds libérés : {domain.format_fcfa(amount)}. Versement en préparation.", f"/commande/{o['order_id']}")
+    await notify(o["seller_id"], "Réception confirmée",
+                 f"Paiement éligible : {domain.format_fcfa(amount)}. Versement après validation KWABO.", f"/commande/{o['order_id']}")
 
 
 async def refund_order(o: dict, by: str = "admin"):
@@ -988,6 +1023,7 @@ async def get_order(oid: str, user: dict = Depends(get_user)):
     actor = "buyer" if is_buyer else ("seller" if o["seller_id"] == user["user_id"] else "admin")
     out["my_role"] = actor
     out["next_actions"] = domain.next_statuses(o["status"], actor)
+    await compliance.enrich_order_view(o, out, actor)
     return out
 
 
@@ -1004,9 +1040,10 @@ async def transition_order(oid: str, body: TransitionIn, user: dict = Depends(ge
     if not domain.can_transition(o["status"], body.to, actor):
         raise HTTPException(status_code=400, detail=f"Action impossible depuis « {domain.STATUS_LABELS.get(o['status'])} ».")
     await advance(o, body.to, actor)
-    # auto release funds after confirmation
-    if body.to == "RECEIVED_CONFIRMED":
-        await release_funds(o)
+    if body.to == "DELIVERED":
+        await advance(o, "AWAITING_RECEIPT_CONFIRMATION", "system")
+        await notify(o["buyer_id"], "Article livré",
+                     "Vérifiez l'article puis transmettez votre code de réception au vendeur.", f"/commande/{oid}")
     elif body.to == "SHIPPED":
         await notify(o["buyer_id"], "Article en route",
                      "Le vendeur a expédié ou remis votre article.", f"/commande/{oid}")
@@ -1051,8 +1088,8 @@ async def rate_order(oid: str, body: RateIn, user: dict = Depends(get_user)):
     o = await db.orders.find_one({"order_id": oid}, NO_ID)
     if not o or o["buyer_id"] != user["user_id"]:
         raise HTTPException(status_code=404, detail="Commande introuvable")
-    if o["status"] != "COMPLETED":
-        raise HTTPException(status_code=400, detail="Vous pourrez noter après la clôture de la commande.")
+    if o["status"] not in domain.RECEIPT_DONE:
+        raise HTTPException(status_code=400, detail="Vous pourrez noter après la confirmation de réception.")
     if o.get("rated"):
         raise HTTPException(status_code=400, detail="Déjà noté.")
     await db.reviews.insert_one({
@@ -1108,12 +1145,16 @@ async def admin_stats(period: int = 30, user: dict = Depends(require_staff)):
     orders = await db.orders.find({}, NO_ID).to_list(5000)
     po = [o for o in orders if o.get("created_at", "") >= since]
     paid = lambda o: any(t["status"] == "PAYMENT_CONFIRMED" for t in o.get("timeline", []))
-    gmv = sum(o["item_price"] for o in po if o["status"] in ("COMPLETED", "FUNDS_RELEASED", "RECEIVED_CONFIRMED"))
-    commission = sum(o["breakdown"]["commission"] for o in po if o["status"] == "COMPLETED")
+    gmv = sum(o["item_price"] for o in po if o["status"] in domain.RECEIPT_DONE)
+    commission = sum(o["breakdown"]["commission"] for o in po if o["status"] in domain.PAID_OUT)
     escrow = sum(o["breakdown"]["buyerTotal"] for o in orders if o["status"] in domain.FUNDS_LOCKED)
     refunds = sum(1 for o in po if o["status"] == "REFUNDED")
     disputed = sum(1 for o in po if o["status"] == "DISPUTED")
-    completed = sum(1 for o in po if o["status"] == "COMPLETED")
+    completed = sum(1 for o in po if o["status"] in domain.PAID_OUT)
+    open_reports = await db.reports.count_documents({"status": {"$in": ["open", "examining", "escalated"]}})
+    docs_to_review = await db.listings.count_documents(
+        {"documents_status": {"$in": ["DOCUMENTS_SUBMITTED", "DOCUMENTS_UNDER_REVIEW"]}, "deleted_at": None})
+    eligible = await db.orders.count_documents({"status": "PAYMENT_ELIGIBLE"})
     users_new = await db.users.count_documents({"created_at": {"$gte": since}, "deleted_at": None})
     users_count = await db.users.count_documents({"deleted_at": None})
     verified = await db.users.count_documents({"identity_verified": True, "deleted_at": None})
@@ -1136,7 +1177,7 @@ async def admin_stats(period: int = 30, user: dict = Depends(require_staff)):
         {"label": "Commandes créées", "value": len(po)},
         {"label": "Paiements réussis", "value": total_paid},
         {"label": "Expédiées", "value": sum(1 for o in po if any(t["status"] == "SHIPPED" for t in o.get("timeline", [])))},
-        {"label": "Réception confirmée", "value": sum(1 for o in po if any(t["status"] == "RECEIVED_CONFIRMED" for t in o.get("timeline", [])))},
+        {"label": "Réception confirmée", "value": sum(1 for o in po if any(t["status"] in ("RECEIPT_CONFIRMED", "RECEIVED_CONFIRMED") for t in o.get("timeline", [])))},
     ]
 
     return {
@@ -1146,6 +1187,7 @@ async def admin_stats(period: int = 30, user: dict = Depends(require_staff)):
         "listings": listings_count, "orders": len(po), "completed": completed,
         "pending_moderation": pending, "open_disputes": open_disputes, "pending_payouts": pending_payouts,
         "series": series, "funnel": funnel,
+        "open_reports": open_reports, "docs_to_review": docs_to_review, "payment_eligible": eligible,
     }
 
 
@@ -1166,6 +1208,7 @@ async def moderate_listing(lid: str, body: ModerateIn, user: dict = Depends(requ
                                  {"$set": {"status": status, "reject_reason": body.reason}})
     await log_audit(user, f"listing.{body.decision}", "listings", lid,
                     {"status": l["status"]}, {"status": status})
+    await compliance.add_history(user, l, f"listing.{body.decision}", body.reason, l["status"], status)
     await notify(l["seller_id"],
                  "Annonce validée" if status == "approved" else "Annonce refusée",
                  f"« {l['title']} » : {'en ligne' if status == 'approved' else (body.reason or 'non conforme')}.",
@@ -1187,8 +1230,12 @@ async def resolve_dispute(oid: str, body: ResolveIn, user: dict = Depends(requir
     if body.decision == "refund":
         await refund_order(o, by="admin")
     else:
-        await release_funds(o, by="admin")
-        await notify(o["seller_id"], "Litige résolu en votre faveur", "Les fonds vous sont versés.", f"/commande/{oid}")
+        # Seller wins the dispute, but funds can only move after the receipt code is validated.
+        await advance(o, "AWAITING_RECEIPT_CONFIRMATION", "admin")
+        await notify(o["seller_id"], "Litige résolu en votre faveur",
+                     "Le paiement sera éligible dès que le code de réception de l'acheteur sera validé.", f"/commande/{oid}")
+        await notify(o["buyer_id"], "Litige clos",
+                     "KWABO a tranché en faveur du vendeur. Transmettez votre code de réception.", f"/commande/{oid}")
     await log_audit(user, f"dispute.{body.decision}", "orders", oid)
     return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
 
@@ -1214,14 +1261,30 @@ async def approve_payout(pid: str, user: dict = Depends(require_finance)):
     p = await db.payouts.find_one({"payout_id": pid}, NO_ID)
     if not p or p["status"] == "paid":
         raise HTTPException(status_code=404, detail="Versement introuvable")
-    approvals = p.get("approvals", [])
-    if user["user_id"] in approvals:
+    o = await db.orders.find_one({"order_id": p.get("order_id")}, NO_ID) if p.get("order_id") else None
+    is_refund = p.get("kind") == "refund"
+    if not is_refund:
+        # ABSOLUTE RULE: no seller payout without a server-validated receipt confirmation.
+        if not o or not o.get("receipt_confirmed_at") or o["status"] not in ("PAYMENT_ELIGIBLE", "ADMIN_APPROVED"):
+            raise HTTPException(status_code=400, detail="Réception non confirmée par code : versement bloqué.")
+    if user["user_id"] in p.get("approvals", []):
         raise HTTPException(status_code=400, detail="Vous avez déjà validé ce versement.")
-    approvals.append(user["user_id"])
+    # atomic: one approval per staff member, never on an already paid payout
+    res = await db.payouts.update_one({"payout_id": pid, "status": {"$ne": "paid"}, "approvals": {"$ne": user["user_id"]}},
+                                      {"$push": {"approvals": user["user_id"]}})
+    if res.modified_count != 1:
+        raise HTTPException(status_code=409, detail="Versement modifié entre-temps, réessayez.")
+    approvals = (await db.payouts.find_one({"payout_id": pid}, NO_ID))["approvals"]
     needed = 2 if p.get("needs_four_eyes") else 1
     new_status = "paid" if len(approvals) >= needed else "approved"
-    await db.payouts.update_one({"payout_id": pid}, {"$set": {"approvals": approvals, "status": new_status}})
+    await db.payouts.update_one({"payout_id": pid}, {"$set": {"status": new_status}})
     await log_audit(user, "payout.approve", "payouts", pid, {"status": p["status"]}, {"status": new_status})
+    if not is_refund and new_status == "paid":
+        await advance(o, "ADMIN_APPROVED", "system")
+        await advance(o, "SELLER_PAID", "system")
+        await db.users.update_one({"user_id": o["seller_id"]}, {"$inc": {"completed_sales": 1}})
+        await notify(o["seller_id"], "Vous êtes payé !",
+                     f"Versement validé : {domain.format_fcfa(p['amount'])}.", f"/commande/{o['order_id']}")
     return {"status": new_status, "approvals": len(approvals), "needed": needed}
 
 
@@ -1333,6 +1396,17 @@ async def post_dispute_message(oid: str, body: dict, user: dict = Depends(get_us
     return {k: v for k, v in msg.items() if k != "_id"}
 
 
+# ---- Users (admin) ----
+@api.get("/admin/users")
+async def admin_users(q: str = "", user: dict = Depends(require_admin)):
+    rows = await db.users.find({"deleted_at": None}, NO_ID).to_list(2000)
+    if q:
+        ql = q.lower()
+        rows = [u for u in rows if any(ql in (u.get(k) or "").lower() for k in ("name", "email", "phone", "user_id"))]
+    rows.sort(key=lambda u: u.get("created_at", ""), reverse=True)
+    return [public_user(u) for u in rows[:200]]
+
+
 # ---- Team / roles ----
 @api.get("/admin/team")
 async def admin_team(user: dict = Depends(require_staff)):
@@ -1408,6 +1482,7 @@ async def update_settings(body: dict, user: dict = Depends(require_super)):
         upd = {k: int(v) for k, v in body.items() if k in allowed}
     except (ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Les valeurs doivent être des nombres entiers.")
+    upd.update({k: str(v).strip()[:300] for k, v in body.items() if k in TEXT_SETTINGS and v is not None})
     if not upd:
         raise HTTPException(status_code=400, detail="Aucun paramètre valide.")
     upd["version"] = current.get("version", 1) + 1
@@ -1420,12 +1495,16 @@ async def update_settings(body: dict, user: dict = Depends(require_super)):
 # ----------------------------------------------------------- upload
 @api.post("/upload")
 async def upload(file: UploadFile = File(...), user: dict = Depends(get_user)):
+    ctype = (file.content_type or "").lower()
+    if ctype not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        raise HTTPException(status_code=400, detail="Format non accepté. Utilisez JPEG, PNG ou WebP.")
     data = await file.read()
-    ext = (file.filename or "img.jpg").rsplit(".", 1)[-1][:5]
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image trop lourde (15 Mo maximum).")
+    ext = {"image/png": "png", "image/webp": "webp"}.get(ctype, "jpg")
     path = f"{store.APP_NAME}/uploads/{user['user_id']}/{uuid.uuid4().hex}.{ext}"
-    await run_in_threadpool(store.put_object, path, data, file.content_type or "image/jpeg")
+    await run_in_threadpool(store.put_object, path, data, ctype)
     await db.uploads.insert_one({"path": path, "owner_id": user["user_id"], "created_at": now_iso()})
-    base = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "")
     return {"path": path, "url": f"/api/files/{path}"}
 
 
@@ -1442,6 +1521,8 @@ async def serve_file(path: str):
 async def root():
     return {"app": "KWABO", "status": "ok"}
 
+
+import compliance  # noqa: E402  (registers declaration / documents / receipt / moderation routes on `api`)
 
 app.include_router(api)
 app.add_middleware(

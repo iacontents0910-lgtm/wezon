@@ -16,6 +16,11 @@ const FIELDS: [string, string, string][] = [
   ["protection_hours", "Fenêtre de protection (h)", "heures avant libération auto"],
   ["four_eyes_threshold", "Seuil double validation", "FCFA pour versements"],
 ];
+const TEXT_FIELDS: [string, string][] = [
+  ["company_name", "Raison sociale"], ["company_rccm", "RCCM"], ["company_ifu", "IFU"],
+  ["company_address", "Adresse"], ["company_phone", "Téléphone"], ["company_email", "E-mail"],
+  ["terms_version", "Version des CGU applicables"],
+];
 
 export default function Parametres() {
   const styles = useStyles();
@@ -31,6 +36,7 @@ export default function Parametres() {
     if (q.data) {
       const v: Record<string, string> = {};
       FIELDS.forEach(([k]) => (v[k] = String(q.data[k])));
+      TEXT_FIELDS.forEach(([k]) => (v[k] = q.data[k] ?? ""));
       setVals(v);
     }
   }, [q.data]);
@@ -38,8 +44,9 @@ export default function Parametres() {
   const save = async () => {
     setBusy(true);
     try {
-      const body: Record<string, number> = {};
+      const body: Record<string, number | string> = {};
       FIELDS.forEach(([k]) => (body[k] = parseInt(vals[k], 10)));
+      TEXT_FIELDS.forEach(([k]) => (body[k] = vals[k] || ""));
       await api.patch("/admin/settings", body);
       toast("Paramètres enregistrés");
       q.refetch();
@@ -61,6 +68,13 @@ export default function Parametres() {
               <Field label={label} value={vals[k] || ""} onChangeText={(t) => setVals((v) => ({ ...v, [k]: t.replace(/\D/g, "") }))} keyboardType="number-pad" editable={isSuper} testID={`setting-${k}`} />
               <Text variant="caption" muted style={{ marginTop: 2 }}>{hint}</Text>
             </View>
+          ))}
+        </View>
+        <Text variant="h3" style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>Informations légales (déclarations vendeur)</Text>
+        <Text variant="caption" muted style={{ marginBottom: spacing.md }}>Imprimées sur chaque déclaration générée. Les CGU/CGV finales doivent être validées par un juriste compétent au Bénin.</Text>
+        <View style={{ gap: spacing.md }}>
+          {TEXT_FIELDS.map(([k, label]) => (
+            <Field key={k} label={label} value={vals[k] || ""} onChangeText={(t) => setVals((v) => ({ ...v, [k]: t }))} editable={isSuper} testID={`setting-${k}`} />
           ))}
         </View>
         {isSuper ? <Button title="Enregistrer les paramètres" onPress={save} loading={busy} full style={{ marginTop: spacing.xl }} testID="save-settings" /> : null}

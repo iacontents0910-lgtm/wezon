@@ -1,5 +1,5 @@
-import React from "react";
-import { View, ScrollView, Pressable, ActivityIndicator } from "react-native";
+import React, { useState } from "react";
+import { View, ScrollView, Pressable, ActivityIndicator, Modal, TextInput, KeyboardAvoidingView, Platform } from "react-native";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,6 +9,7 @@ import { Icon } from "@/src/components/Icon";
 import { ListingCard } from "@/src/components/ListingCard";
 import { api, fileUrl } from "@/src/api";
 import { fcfa, CATEGORY_ICON } from "@/src/format";
+import { REPORT_REASONS } from "@/src/labels";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
 export default function AnnonceDetail() {
@@ -21,6 +22,7 @@ export default function AnnonceDetail() {
   const toast = useToast();
 
   const { data: l, isLoading } = useQuery({ queryKey: ["listing", id], queryFn: () => api.get(`/listings/${id}`) });
+  const [reportOpen, setReportOpen] = useState(false);
 
   if (isLoading || !l) {
     return <View style={{ flex: 1, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={colors.brandPrimary} /></View>;
@@ -106,6 +108,12 @@ export default function AnnonceDetail() {
           </View>
 
           {/* Similar */}
+          {!l.is_mine ? (
+            <Pressable testID="report-listing" onPress={() => setReportOpen(true)} style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.lg, minHeight: 44 }}>
+              <Icon name="flag-outline" size={18} color={colors.error} />
+              <Text variant="small" color={colors.error}>Signaler cette annonce</Text>
+            </Pressable>
+          ) : null}
           {l.similar?.length ? (
             <>
               <Text variant="h3" style={{ marginTop: spacing.xl, marginBottom: spacing.md }}>Annonces similaires</Text>
@@ -128,7 +136,48 @@ export default function AnnonceDetail() {
           <Notice tone="info" icon="account-outline">C'est votre annonce.</Notice>
         </View>
       ) : null}
+      <ReportSheet listingId={id} visible={reportOpen} onClose={() => setReportOpen(false)} />
     </View>
+  );
+}
+
+function ReportSheet({ listingId, visible, onClose }: { listingId: string; visible: boolean; onClose: () => void }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const toast = useToast();
+  const [reason, setReason] = useState("");
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await api.post(`/listings/${listingId}/report`, { reason, details });
+      toast("Signalement transmis à la modération KWABO");
+      setReason(""); setDetails("");
+      onClose();
+    } catch (e: any) { toast(e.message || "Signalement impossible"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} onPress={onClose} />
+        <View style={[styles.reportSheet, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <Text variant="h2">Signaler l'annonce</Text>
+          <Text variant="small" muted style={{ marginVertical: spacing.sm }}>Votre signalement est confidentiel et examiné par la modération.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {REPORT_REASONS.map(([k, label]) => (
+              <Pressable key={k} testID={`report-${k}`} onPress={() => setReason(k)} style={{ paddingHorizontal: spacing.md, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: reason === k ? colors.error : colors.surfaceTertiary }}>
+                <Text variant="small" color={reason === k ? colors.onError : colors.onSurfaceTertiary}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput value={details} onChangeText={setDetails} placeholder="Précisions (facultatif)" placeholderTextColor={colors.muted} multiline style={styles.reportInput} testID="report-details" />
+          <Button title="Envoyer le signalement" kind="accent" onPress={submit} disabled={!reason} loading={busy} full testID="report-submit" />
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -151,4 +200,6 @@ const useStyles = makeStyles((colors) => ({
   seller: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.lg, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
   avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
   footer: { position: "absolute", bottom: 0, left: 0, right: 0, flexDirection: "row", gap: spacing.md, padding: spacing.lg, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
+  reportSheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  reportInput: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, padding: spacing.md, minHeight: 80, textAlignVertical: "top", color: colors.onSurface, fontFamily: fonts.text, fontSize: 15 },
 }));

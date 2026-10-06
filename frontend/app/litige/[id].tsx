@@ -116,7 +116,7 @@ export default function Litige() {
           <Text variant="caption" muted style={{ marginBottom: spacing.sm }}>Décision KWABO — clôturer ce litige :</Text>
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             <Button title="Rembourser l'acheteur" kind="accent" onPress={() => resolve("refund")} style={{ flex: 1 }} testID="resolve-refund" />
-            <Button title="Payer le vendeur" kind="primary" onPress={() => resolve("release")} style={{ flex: 1 }} testID="resolve-release" />
+            <Button title="Donner raison au vendeur" kind="primary" onPress={() => resolve("release")} style={{ flex: 1 }} testID="resolve-release" />
           </View>
         </View>
       ) : null}

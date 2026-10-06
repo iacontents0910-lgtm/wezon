@@ -9,7 +9,7 @@ import { Icon } from "@/src/components/Icon";
 import { useAuth } from "@/src/auth";
 import { api, fileUrl } from "@/src/api";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
+import { makeStyles, useTheme, spacing, radius, fonts, useThemePref, setThemePref, ThemePref } from "@/src/theme";
 
 const TRUST_STEPS = [
   [1, "Téléphone vérifié", "Acheter, discuter, faire des offres"],
@@ -28,6 +28,7 @@ export default function Compte() {
   const qc = useQueryClient();
   const toast = useToast();
   const meta = useQuery({ queryKey: ["meta"], queryFn: () => api.get("/meta") });
+  const pref = useThemePref();
 
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState(user?.name || "");
@@ -121,6 +122,18 @@ export default function Compte() {
           <Stat label="Abonnés" value={user.followers} />
         </View>
 
+        {/* Theme */}
+        <View style={styles.card}>
+          <Text variant="h3" style={{ marginBottom: spacing.md }}>Apparence</Text>
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            {([["light", "☀️ Clair"], ["dark", "🌙 Sombre"], ["system", "⚙️ Auto"]] as [ThemePref, string][]).map(([k, label]) => (
+              <Pressable key={k} testID={`theme-${k}`} onPress={() => setThemePref(k)} style={[styles.themeOpt, pref === k && { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary }]}>
+                <Text variant="small" color={pref === k ? colors.onBrandPrimary : colors.onSurface} style={{ fontFamily: pref === k ? fonts.textBold : fonts.text }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
         {/* Menu */}
         <View style={[styles.card, { padding: 0, overflow: "hidden" }]}>
           {menu.map((m, i) => (
@@ -178,6 +191,7 @@ const useStyles = makeStyles((colors) => ({
   stats: { flexDirection: "row", gap: spacing.md, marginBottom: spacing.lg },
   stat: { flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, alignItems: "center", gap: 2 },
   menuRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg },
+  themeOpt: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceTertiary },
   menuIcon: { width: 38, height: 38, borderRadius: radius.sm, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
   sheet: { backgroundColor: colors.surface, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: spacing.lg },

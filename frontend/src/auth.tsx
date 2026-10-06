@@ -35,7 +35,7 @@ type AuthState = {
   signUp: (email: string, password: string, name: string) => Promise<void>;
   requestPhone: (phone: string) => Promise<string | undefined>;
   verifyPhone: (phone: string, code: string, name?: string) => Promise<void>;
-  signInGoogle: () => Promise<void>;
+  signInGoogle: () => Promise<"ok" | "cancelled" | "redirect">;
   signOut: () => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (u: User) => void;
@@ -128,12 +128,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(r.user);
   };
 
-  const signInGoogle = async () => {
+  const signInGoogle = async (): Promise<"ok" | "cancelled" | "redirect"> => {
     const redirectUrl = Platform.OS === "web" ? window.location.origin + "/" : Linking.createURL("");
     const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
     if (Platform.OS === "web") {
       window.location.href = authUrl;
-      return;
+      return "redirect";
     }
     let captured: string | null = null;
     const sub = Linking.addEventListener("url", (e) => {
@@ -141,11 +141,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     try {
       const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
-      let url: string | null = (result as any)?.url || captured || (await Linking.getInitialURL());
-      if (url) {
-        const m = url.match(/[?#&]session_id=([^&#]+)/);
-        if (m) await exchange(decodeURIComponent(m[1]));
-      }
+      // Android often returns "dismiss" without URL even on success: fall back to the deep-link listener, then initial URL.
+      if (result.type !== "success") await new Promise((r) => setTimeout(r, 600));
+      const url: string | null = (result as any)?.url || captured || (await Linking.getInitialURL());
+      const m = url?.match(/[?#&]session_id=([^&#]+)/);
+      if (!m) return "cancelled";
+      await exchange(decodeURIComponent(m[1]));
+      return "ok";
     } finally {
       sub.remove();
     }

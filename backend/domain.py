@@ -121,8 +121,11 @@ def validate_new_offer(listed_price: int, amount: int, chain: list, by: str,
 # ---------------------------------------------------------------- Order state machine
 ORDER_STATUSES = [
     "PAYMENT_PENDING", "PAYMENT_CONFIRMED", "FUNDS_HELD", "SELLER_NOTIFIED",
-    "ORDER_PROCESSING", "SHIPPED", "DELIVERED", "RECEIVED_CONFIRMED",
-    "FUNDS_RELEASED", "COMPLETED", "DISPUTED", "CANCELLED", "REFUNDED",
+    "ORDER_PROCESSING", "SHIPPED", "DELIVERED", "AWAITING_RECEIPT_CONFIRMATION",
+    "RECEIPT_CODE_SUBMITTED", "RECEIPT_CONFIRMED", "PAYMENT_ELIGIBLE", "ADMIN_APPROVED",
+    "SELLER_PAID", "DISPUTED", "CANCELLED", "REFUNDED",
+    # legacy (orders created before the receipt-code workflow)
+    "RECEIVED_CONFIRMED", "FUNDS_RELEASED", "COMPLETED",
 ]
 
 STATUS_LABELS = {
@@ -133,6 +136,12 @@ STATUS_LABELS = {
     "ORDER_PROCESSING": "En préparation",
     "SHIPPED": "Expédié ou remis",
     "DELIVERED": "Livré",
+    "AWAITING_RECEIPT_CONFIRMATION": "En attente du code de réception",
+    "RECEIPT_CODE_SUBMITTED": "Code de réception transmis",
+    "RECEIPT_CONFIRMED": "Réception confirmée",
+    "PAYMENT_ELIGIBLE": "Paiement vendeur éligible",
+    "ADMIN_APPROVED": "Versement validé par KWABO",
+    "SELLER_PAID": "Vendeur payé",
     "RECEIVED_CONFIRMED": "Réception confirmée",
     "FUNDS_RELEASED": "Fonds libérés",
     "COMPLETED": "Vendeur payé",
@@ -148,17 +157,57 @@ RULES = {
     "FUNDS_HELD": [("SELLER_NOTIFIED", ["system"]), ("CANCELLED", ["system", "admin"])],
     "SELLER_NOTIFIED": [("ORDER_PROCESSING", ["seller"]), ("SHIPPED", ["seller"]), ("CANCELLED", ["system", "admin", "seller"])],
     "ORDER_PROCESSING": [("SHIPPED", ["seller"]), ("CANCELLED", ["system", "admin", "seller"])],
-    "SHIPPED": [("DELIVERED", ["seller", "system", "buyer"]), ("RECEIVED_CONFIRMED", ["buyer"]), ("DISPUTED", ["buyer"])],
-    "DELIVERED": [("RECEIVED_CONFIRMED", ["buyer"]), ("FUNDS_RELEASED", ["system"]), ("DISPUTED", ["buyer"])],
-    "RECEIVED_CONFIRMED": [("FUNDS_RELEASED", ["system"])],
+    # Receipt confirmation is ONLY reachable through the server-side code check
+    # (actor "system"); no buyer/seller/admin can jump there via /transition.
+    "SHIPPED": [("DELIVERED", ["seller", "system", "buyer"]), ("DISPUTED", ["buyer"])],
+    "DELIVERED": [("AWAITING_RECEIPT_CONFIRMATION", ["system"]), ("DISPUTED", ["buyer"])],
+    "AWAITING_RECEIPT_CONFIRMATION": [("RECEIPT_CODE_SUBMITTED", ["system"]), ("DISPUTED", ["buyer"])],
+    "RECEIPT_CODE_SUBMITTED": [("RECEIPT_CONFIRMED", ["system"])],
+    "RECEIPT_CONFIRMED": [("PAYMENT_ELIGIBLE", ["system"])],
+    "PAYMENT_ELIGIBLE": [("ADMIN_APPROVED", ["system"])],
+    "ADMIN_APPROVED": [("SELLER_PAID", ["system"])],
+    "SELLER_PAID": [],
+    "RECEIVED_CONFIRMED": [],
     "FUNDS_RELEASED": [("COMPLETED", ["system", "finance"])],
     "COMPLETED": [],
-    "DISPUTED": [("REFUNDED", ["finance", "admin"]), ("FUNDS_RELEASED", ["admin"])],
+    # A dispute closed in the seller's favour goes back to waiting for the code.
+    "DISPUTED": [("REFUNDED", ["finance", "admin"]), ("AWAITING_RECEIPT_CONFIRMATION", ["admin"])],
     "CANCELLED": [("REFUNDED", ["finance", "system"])],
     "REFUNDED": [],
 }
 
-FUNDS_LOCKED = ["FUNDS_HELD", "SELLER_NOTIFIED", "ORDER_PROCESSING", "SHIPPED", "DELIVERED", "RECEIVED_CONFIRMED", "DISPUTED", "CANCELLED"]
+FUNDS_LOCKED = ["FUNDS_HELD", "SELLER_NOTIFIED", "ORDER_PROCESSING", "SHIPPED", "DELIVERED",
+                "AWAITING_RECEIPT_CONFIRMATION", "RECEIPT_CODE_SUBMITTED", "RECEIPT_CONFIRMED",
+                "PAYMENT_ELIGIBLE", "ADMIN_APPROVED", "DISPUTED", "CANCELLED"]
+
+# statuses meaning the buyer's receipt has been validated by the code
+RECEIPT_DONE = {"RECEIPT_CONFIRMED", "PAYMENT_ELIGIBLE", "ADMIN_APPROVED", "SELLER_PAID",
+                "RECEIVED_CONFIRMED", "FUNDS_RELEASED", "COMPLETED"}
+PAID_OUT = {"SELLER_PAID", "COMPLETED"}
+
+LISTING_STATUSES = ["pending", "approved", "rejected", "on_hold", "suspended", "removed"]
+DOC_STATUSES = ["DOCUMENTS_NOT_REQUESTED", "DOCUMENTS_REQUESTED", "DOCUMENTS_SUBMITTED",
+                "DOCUMENTS_UNDER_REVIEW", "DOCUMENTS_APPROVED", "DOCUMENTS_REJECTED"]
+REPORT_REASONS = {
+    "stolen": "Suspicion de vol", "counterfeit": "Produit contrefait", "forbidden": "Produit interdit",
+    "fake_ownership": "Fausse propriété", "misleading": "Description trompeuse",
+    "suspect_document": "Document suspect", "other": "Autre problème",
+}
+
+DECLARATION_VERSION = "DECL-1.0"
+DECLARATIONS = {
+    "ownership": ("Déclaration de propriété",
+                  "Je déclare être le propriétaire légitime du bien, produit, objet ou marchandise que je mets "
+                  "en vente sur KWABO et disposer du droit légal de le vendre."),
+    "responsibility": ("Responsabilité du vendeur",
+                       "Je reconnais être responsable de l'exactitude des informations fournies concernant le bien "
+                       "proposé et des conséquences résultant de la mise en vente ou de la vente de celui-ci. Je "
+                       "reconnais que KWABO agit comme plateforme de mise en relation et que Digi Multi Services "
+                       "n'est pas le propriétaire des biens proposés par les vendeurs."),
+    "legality": ("Respect de la législation",
+                 "Je certifie que le bien proposé n'est pas volé, détourné, contrefait, frauduleux, interdit à la "
+                 "vente ou soumis à une restriction dont je n'aurais pas le droit de disposer."),
+}
 
 
 def can_transition(frm: str, to: str, by: str) -> bool:

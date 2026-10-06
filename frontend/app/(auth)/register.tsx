@@ -20,9 +20,10 @@ export default function Register() {
     setErr(null);
     setGLoading(true);
     try {
-      await signInGoogle();
+      const r = await signInGoogle();
+      if (r === "cancelled") setErr("Connexion Google annulée.");
     } catch {
-      setErr("Connexion Google impossible.");
+      setErr("Connexion Google impossible. Vérifiez votre connexion.");
     } finally {
       setGLoading(false);
     }

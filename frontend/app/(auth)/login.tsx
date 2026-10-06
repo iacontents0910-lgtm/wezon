@@ -37,9 +37,10 @@ export default function Login() {
     setErr(null);
     setGLoading(true);
     try {
-      await signInGoogle();
-    } catch {
-      setErr("Connexion Google impossible.");
+      const r = await signInGoogle();
+      if (r === "cancelled") setErr("Connexion Google annulée. Réessayez quand vous voulez.");
+    } catch (e) {
+      setErr(e instanceof ApiError && e.status === 401 ? "Session Google expirée. Réessayez." : "Connexion Google impossible. Vérifiez votre connexion.");
     } finally {
       setGLoading(false);
     }

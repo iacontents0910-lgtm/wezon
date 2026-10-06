@@ -26,9 +26,15 @@ export default function AdminDashboard() {
   const maxGmv = Math.max(1, ...(s?.series || []).map((x: any) => x.gmv));
 
   const manage = [
-    { icon: "clipboard-check-outline", label: "Modération", count: s?.pending_moderation, route: "/admin/moderation", show: canModerate },
+    { icon: "account-group-outline", label: "Utilisateurs", route: "/admin/utilisateurs", show: isAdmin },
+    { icon: "clipboard-check-outline", label: "Modération (file d'attente)", count: s?.pending_moderation, route: "/admin/moderation", show: canModerate },
+    { icon: "file-search-outline", label: "Annonces, documents & vérifications", count: s?.docs_to_review, route: "/admin/dossiers", show: canModerate },
+    { icon: "flag-outline", label: "Signalements", count: s?.open_reports, route: "/admin/signalements", show: canModerate },
+    { icon: "file-document-outline", label: "Décharges / déclarations", route: "/admin/declarations", show: canModerate },
+    { icon: "cart-outline", label: "Commandes", count: s?.payment_eligible, route: "/admin/commandes", show: true },
+    { icon: "shield-lock-outline", label: "Fonds bloqués", route: "/admin/fonds", show: true },
     { icon: "scale-balance", label: "Litiges", count: s?.open_disputes, route: "/admin/litiges", show: isAdmin },
-    { icon: "cash-multiple", label: "Finance & versements", count: s?.pending_payouts, route: "/admin/finance", show: canFinance },
+    { icon: "cash-multiple", label: "Paiements & versements", count: s?.pending_payouts, route: "/admin/finance", show: canFinance },
     { icon: "shape-outline", label: "Catalogue", route: "/admin/catalogue", show: isAdmin },
     { icon: "account-cog-outline", label: "Équipe & rôles", route: "/admin/equipe", show: true },
     { icon: "tune", label: "Paramètres", route: "/admin/parametres", show: true },

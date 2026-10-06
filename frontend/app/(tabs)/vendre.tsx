@@ -1,19 +1,20 @@
 import React, { useState } from "react";
 import { View, ScrollView, Pressable, Platform, KeyboardAvoidingView } from "react-native";
 import { Image } from "expo-image";
-import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, Field, Notice, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
+import { PhotoPicker, PhotoItem } from "@/src/components/PhotoPicker";
+import { SellerDeclaration, ProofDoc } from "@/src/components/SellerDeclaration";
 import { useAuth } from "@/src/auth";
-import { api, fileUrl, loadToken } from "@/src/api";
+import { api, fileUrl } from "@/src/api";
 import { fcfa } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
-const STEPS = ["Catégorie", "Infos", "État", "Photos", "Lieu", "Résumé"];
+const STEPS = ["Catégorie", "Infos", "État", "Photos", "Lieu", "Déclaration", "Résumé"];
 
 export default function Vendre() {
   const router = useRouter();
@@ -36,8 +37,11 @@ export default function Vendre() {
   const [condition, setCondition] = useState<"new" | "used" | "">("");
   const [grade, setGrade] = useState("");
   const [note, setNote] = useState("");
-  const [photos, setPhotos] = useState<string[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [items, setItems] = useState<PhotoItem[]>([]);
+  const photos = items.filter((x) => x.status === "done" && x.path).map((x) => x.path as string);
+  const [serial, setSerial] = useState("");
+  const [accepted, setAccepted] = useState<Record<string, boolean>>({});
+  const [proofs, setProofs] = useState<ProofDoc[]>([]);
   const [city, setCity] = useState(user?.city || "");
   const [modes, setModes] = useState<string[]>(["hand"]);
   const [fee, setFee] = useState("");
@@ -47,37 +51,7 @@ export default function Vendre() {
   const cats = meta.data?.categories || [];
   const cities = meta.data?.cities || [];
   const activeCat = cats.find((c: any) => c.slug === category);
-
-  const pickImage = async () => {
-    setErr(null);
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setErr("Autorisez l'accès aux photos pour ajouter des images.");
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.6 });
-    if (res.canceled || !res.assets?.length) return;
-    setUploading(true);
-    try {
-      const asset = res.assets[0];
-      const form = new FormData();
-      const name = asset.fileName || `photo_${Date.now()}.jpg`;
-      if (Platform.OS === "web") {
-        const blob = await (await fetch(asset.uri)).blob();
-        form.append("file", blob, name);
-      } else {
-        form.append("file", { uri: asset.uri, name, type: asset.mimeType || "image/jpeg" } as any);
-      }
-      const token = await loadToken();
-      const r = await fetch(api.base + "/upload", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
-      const data = await r.json();
-      if (data.path) setPhotos((p) => [...p, data.path]);
-    } catch {
-      setErr("Échec de l'envoi de la photo.");
-    } finally {
-      setUploading(false);
-    }
-  };
+  const allAccepted = ["ownership", "responsibility", "legality"].every((k) => accepted[k]);
 
   const validate = (): string | null => {
     if (step === 0 && (!category || !subcategory)) return "Choisissez une catégorie et une sous-catégorie.";
@@ -91,11 +65,15 @@ export default function Vendre() {
       if (!condition) return "Indiquez l'état de l'article.";
       if (condition === "used" && !grade) return "Choisissez l'état précis.";
     }
-    if (step === 3 && photos.length < 1) return "Ajoutez au moins une photo.";
+    if (step === 3) {
+      if (items.some((x) => x.status === "uploading")) return "Patientez : envoi des photos en cours.";
+      if (photos.length < 1) return "Ajoutez au moins une photo envoyée avec succès.";
+    }
     if (step === 4) {
       if (!city) return "Choisissez la ville.";
       if (modes.length === 0) return "Choisissez un mode de remise.";
     }
+    if (step === 5 && !allAccepted) return "Cochez les trois déclarations obligatoires pour continuer.";
     return null;
   };
 
@@ -107,19 +85,21 @@ export default function Vendre() {
   };
 
   const publish = async () => {
+    if (!allAccepted) return setErr("Les trois déclarations du vendeur sont obligatoires.");
     setBusy(true);
     setErr(null);
     try {
       await api.post("/listings", {
-        title: title.trim(), category, subcategory, brand, model,
+        title: title.trim(), category, subcategory, brand, model, serial_number: serial.trim(),
         price: parseInt(price.replace(/\D/g, ""), 10),
         city, hood: "", condition, grade: condition === "used" ? grade : null, note,
         description: description.trim(), delivery_modes: modes,
         delivery_fee: modes.includes("local") ? parseInt(fee.replace(/\D/g, ""), 10) || 0 : 0,
         attributes: {}, photos, quantity: 1,
+        declarations: accepted, proof_doc_ids: proofs.map((p) => p.doc_id),
       });
       qc.invalidateQueries({ queryKey: ["my-listings"] });
-      toast("Annonce envoyée en modération");
+      toast("Annonce envoyée en modération · déclaration générée");
       reset();
       router.push("/mes-annonces");
     } catch (e: any) {
@@ -131,7 +111,8 @@ export default function Vendre() {
 
   const reset = () => {
     setStep(0); setCategory(""); setSubcategory(""); setTitle(""); setBrand(""); setModel("");
-    setDescription(""); setPrice(""); setCondition(""); setGrade(""); setNote(""); setPhotos([]); setModes(["hand"]); setFee("");
+    setDescription(""); setPrice(""); setCondition(""); setGrade(""); setNote(""); setItems([]); setModes(["hand"]); setFee("");
+    setSerial(""); setAccepted({}); setProofs([]);
   };
 
   const toggleMode = (m: string) => setModes((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]));
@@ -184,6 +165,7 @@ export default function Vendre() {
             </View>
             <Field label="Description" value={description} onChangeText={setDescription} placeholder="Décrivez l'article, les accessoires…" multiline testID="sell-desc" />
             <Field label="Prix (FCFA)" value={price} onChangeText={setPrice} placeholder="285000" keyboardType="number-pad" testID="sell-price" />
+            <Field label="Numéro de série (facultatif)" value={serial} onChangeText={setSerial} placeholder="IMEI, n° de châssis…" testID="sell-serial" />
           </View>
         )}
 
@@ -208,28 +190,7 @@ export default function Vendre() {
           </View>
         )}
 
-        {step === 3 && (
-          <View style={{ gap: spacing.md }}>
-            <Text variant="h3">Photos ({photos.length}/8)</Text>
-            <Text variant="small" muted>De bonnes photos augmentent vos chances de vente.</Text>
-            <View style={styles.photoGrid}>
-              {photos.map((p, i) => (
-                <View key={i} style={styles.photo}>
-                  <Image source={{ uri: fileUrl(p) }} style={{ width: "100%", height: "100%" }} contentFit="cover" />
-                  <Pressable testID={`remove-photo-${i}`} onPress={() => setPhotos((arr) => arr.filter((_, idx) => idx !== i))} style={styles.photoDel}>
-                    <Icon name="close" size={14} color="#fff" />
-                  </Pressable>
-                </View>
-              ))}
-              {photos.length < 8 ? (
-                <Pressable testID="add-photo" onPress={pickImage} style={styles.addPhoto} disabled={uploading}>
-                  <Icon name={uploading ? "progress-upload" : "camera-plus-outline"} size={28} color={colors.brandPrimary} />
-                  <Text variant="caption" color={colors.brandPrimary}>{uploading ? "Envoi…" : "Ajouter"}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-        )}
+        {step === 3 && <PhotoPicker items={items} setItems={setItems} />}
 
         {step === 4 && (
           <View style={{ gap: spacing.md }}>
@@ -244,16 +205,21 @@ export default function Vendre() {
           </View>
         )}
 
-        {step === 5 && (
+        {step === 5 && <SellerDeclaration accepted={accepted} setAccepted={setAccepted} proofs={proofs} setProofs={setProofs} />}
+
+        {step === 6 && (
           <View style={{ gap: spacing.md }}>
             <Text variant="h3">Résumé</Text>
             {photos[0] ? <Image source={{ uri: fileUrl(photos[0]) }} style={styles.summaryImg} contentFit="cover" /> : null}
             <SummaryRow label="Titre" value={title} />
             <SummaryRow label="Prix" value={fcfa(parseInt(price.replace(/\D/g, ""), 10) || 0)} />
             <SummaryRow label="État" value={condition === "new" ? "Neuf" : grade} />
+            <SummaryRow label="Photos" value={`${photos.length}`} />
             <SummaryRow label="Ville" value={city} />
             <SummaryRow label="Remise" value={modes.map((m) => (m === "hand" ? "Main propre" : "Livraison")).join(" · ")} />
-            <Notice tone="info" icon="clock-outline">Votre annonce sera visible après validation par la modération KWABO.</Notice>
+            <SummaryRow label="Déclarations" value={allAccepted ? "3/3 acceptées" : "Incomplètes"} />
+            <SummaryRow label="Justificatif" value={proofs.length ? `${proofs.length} document(s) privé(s)` : "Déclaration seule"} />
+            <Notice tone="info" icon="clock-outline">Votre annonce sera visible après validation par la modération KWABO. Une déclaration du vendeur (PDF) sera générée et conservée.</Notice>
           </View>
         )}
       </ScrollView>
@@ -264,7 +230,7 @@ export default function Vendre() {
         {step < STEPS.length - 1 ? (
           <Button title="Suivant" onPress={next} style={{ flex: 2 }} testID="sell-next" />
         ) : (
-          <Button title="Publier l'annonce" kind="secure" onPress={publish} loading={busy} style={{ flex: 2 }} testID="sell-publish" />
+          <Button title="Publier l'annonce" kind="secure" onPress={publish} loading={busy} disabled={!allAccepted} style={{ flex: 2 }} testID="sell-publish" />
         )}
       </View>
     </KeyboardAvoidingView>
@@ -311,10 +277,6 @@ const useStyles = makeStyles((colors) => ({
   progress: { flexDirection: "row", paddingHorizontal: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
   pdot: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   wrapChips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  photoGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
-  photo: { width: 96, height: 96, borderRadius: radius.sm, overflow: "hidden", backgroundColor: colors.surfaceTertiary },
-  photoDel: { position: "absolute", top: 4, right: 4, backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 12, width: 24, height: 24, alignItems: "center", justifyContent: "center" },
-  addPhoto: { width: 96, height: 96, borderRadius: radius.sm, borderWidth: 1.5, borderStyle: "dashed", borderColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: colors.brandTertiary },
   summaryImg: { width: "100%", height: 180, borderRadius: radius.md, backgroundColor: colors.surfaceTertiary },
   footer: { flexDirection: "row", gap: spacing.md, padding: spacing.lg, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
 }));

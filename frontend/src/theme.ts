@@ -1,6 +1,7 @@
 // KWABO design tokens — light + dark. Keys mirror design_guidelines.json.
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { Appearance, StyleSheet, useColorScheme } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export type ColorScheme = "light" | "dark";
 
@@ -117,9 +118,43 @@ export function setColorScheme(scheme: ColorScheme | null) {
 
 setColorScheme?.(themes.dark ? null : defaultScheme);
 
+/* ---- user theme preference (Clair / Sombre / Système), persisted ---- */
+export type ThemePref = "light" | "dark" | "system";
+const PREF_KEY = "kwabo_theme_pref";
+let themePref: ThemePref = "system";
+const prefListeners = new Set<() => void>();
+const emitPref = () => prefListeners.forEach((l) => l());
+
+AsyncStorage.getItem(PREF_KEY)
+  .then((v) => {
+    if (v === "light" || v === "dark" || v === "system") {
+      themePref = v;
+      emitPref();
+    }
+  })
+  .catch(() => {});
+
+export function setThemePref(p: ThemePref) {
+  themePref = p;
+  emitPref();
+  AsyncStorage.setItem(PREF_KEY, p).catch(() => {});
+}
+
+export function useThemePref(): ThemePref {
+  return useSyncExternalStore(
+    (cb) => {
+      prefListeners.add(cb);
+      return () => prefListeners.delete(cb);
+    },
+    () => themePref,
+    () => themePref,
+  );
+}
+
 export function useTheme(): { scheme: ColorScheme; colors: ThemeColors } {
   const system = useColorScheme();
-  const scheme: ColorScheme = system && themes[system] ? system : defaultScheme;
+  const pref = useThemePref();
+  const scheme: ColorScheme = pref === "system" ? (system === "dark" ? "dark" : "light") : pref;
   return { scheme, colors: themes[scheme] ?? themes.light };
 }
 
