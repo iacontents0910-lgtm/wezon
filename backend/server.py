@@ -93,6 +93,7 @@ def public_user(user: dict) -> dict:
         "avatar": user.get("avatar"),
         "role": user.get("role", "user"),
         "suspended": user.get("suspended", False),
+        "suspended_at": user.get("suspended_at"),
         "phone_verified": user.get("phone_verified", False),
         "profile_complete": user.get("profile_complete", False),
         "identity_verified": user.get("identity_verified", False),
@@ -413,6 +414,9 @@ async def auth_session(body: SessionIn):
             "created_at": now_iso(), "deleted_at": None,
         }
         await db.users.insert_one(user)
+    elif not user.get("avatar") and data.get("picture"):
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"avatar": data["picture"]}})
+        user["avatar"] = data["picture"]
     return {"token": make_token(user["user_id"]), "user": public_user(user)}
 
 
@@ -567,6 +571,9 @@ async def get_seller(seller_id: str, viewer: Optional[dict] = Depends(optional_u
     reviews = await db.reviews.find({"seller_id": seller_id}, NO_ID).to_list(50)
     out = public_user(seller)
     out["is_following"] = seller_id in (viewer.get("follows") or []) if viewer else False
+    if viewer and viewer.get("role") in STAFF_ROLES:
+        out["suspend_reason"] = seller.get("suspend_reason")
+        out["suspend_history"] = list(reversed(seller.get("suspend_history", [])))[:10]
     out["listings"] = [await listing_out(l, viewer) for l in rows]
     out["reviews"] = reviews
     return out
@@ -1267,7 +1274,14 @@ async def suspend_user(uid: str, body: dict, user: dict = Depends(require_admin)
     if target.get("role") in ("admin", "super_admin"):
         raise HTTPException(status_code=400, detail="Impossible de suspendre un administrateur.")
     suspended = bool(body.get("suspended"))
-    await db.users.update_one({"user_id": uid}, {"$set": {"suspended": suspended, "suspend_reason": body.get("reason")}})
+    reason = body.get("reason")
+    hist_entry = {"action": "suspend" if suspended else "reactivate", "reason": reason,
+                  "by": user.get("name"), "at": now_iso()}
+    await db.users.update_one({"user_id": uid}, {
+        "$set": {"suspended": suspended, "suspend_reason": reason if suspended else None,
+                 "suspended_at": now_iso() if suspended else None},
+        "$push": {"suspend_history": hist_entry},
+    })
     await log_audit(user, "user.suspend" if suspended else "user.reactivate", "users", uid,
                     {"suspended": target.get("suspended", False)}, {"suspended": suspended})
     await notify(uid, "Compte suspendu" if suspended else "Compte réactivé",

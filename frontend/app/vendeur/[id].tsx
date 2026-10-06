@@ -53,9 +53,23 @@ export default function Vendeur() {
           <Button title={s.is_following ? "Ne plus suivre" : "+ Suivre"} kind={s.is_following ? "secondary" : "primary"} onPress={follow} style={{ marginTop: spacing.md, minWidth: 160 }} testID="follow-btn" />
         </View>
 
-        {s.suspended ? <View style={{ marginTop: spacing.lg }}><Notice tone="error" icon="account-cancel-outline">Ce membre est suspendu. Ses annonces sont masquées.</Notice></View> : null}
+        {s.suspended ? <View style={{ marginTop: spacing.lg }}><Notice tone="error" icon="account-cancel-outline">Ce membre est suspendu. Ses annonces sont masquées.{s.suspend_reason ? `\nMotif : ${s.suspend_reason}` : ""}</Notice></View> : null}
         {isStaff ? (
           <Button title={s.suspended ? "Réactiver ce membre" : "Suspendre ce membre"} kind={s.suspended ? "secure" : "ghost"} icon={s.suspended ? "account-check-outline" : "account-cancel-outline"} onPress={toggleSuspend} full style={{ marginTop: spacing.md }} testID="toggle-suspend" />
+        ) : null}
+        {isStaff && s.suspend_history?.length ? (
+          <View style={styles.history}>
+            <Text variant="h3" style={{ marginBottom: spacing.sm }}>Historique de modération</Text>
+            {s.suspend_history.map((h: any, i: number) => (
+              <View key={i} style={styles.histRow}>
+                <Icon name={h.action === "suspend" ? "account-cancel-outline" : "account-check-outline"} size={18} color={h.action === "suspend" ? colors.error : colors.success} />
+                <View style={{ flex: 1 }}>
+                  <Text variant="small">{h.action === "suspend" ? "Suspendu" : "Réactivé"}{h.reason ? ` — ${h.reason}` : ""}</Text>
+                  <Text variant="caption" muted>{new Date(h.at).toLocaleString("fr-FR")}{h.by ? ` · ${h.by}` : ""}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
         ) : null}
 
         <View style={styles.stats}>
@@ -101,4 +115,6 @@ const useStyles = makeStyles((colors) => ({
   avatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
   stats: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg },
   review: { gap: 4, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, marginBottom: spacing.sm },
+  history: { marginTop: spacing.lg, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary, gap: spacing.sm },
+  histRow: { flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" },
 }));

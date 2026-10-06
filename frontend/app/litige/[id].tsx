@@ -2,11 +2,11 @@ import React, { useState, useRef, useEffect } from "react";
 import { View, ScrollView, Pressable, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
-import { Text, Notice, useToast } from "@/src/components/ui";
+import { Text, Notice, Button, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { api, fileUrl, loadToken } from "@/src/api";
 import { timeAgo } from "@/src/format";
@@ -16,10 +16,12 @@ const ROLE_LABEL: Record<string, string> = { buyer: "Acheteur", seller: "Vendeur
 
 export default function Litige() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const { colors } = useTheme();
   const toast = useToast();
+  const qc = useQueryClient();
   const scrollRef = useRef<ScrollView>(null);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -64,6 +66,16 @@ export default function Litige() {
     finally { setSending(false); }
   };
 
+  const resolve = async (decision: "refund" | "release") => {
+    try {
+      await api.post(`/admin/orders/${id}/resolve`, { decision });
+      await q.refetch();
+      qc.invalidateQueries({ queryKey: ["disputes"] });
+      qc.invalidateQueries({ queryKey: ["order", id] });
+      toast(decision === "refund" ? "Acheteur remboursé" : "Fonds versés au vendeur");
+    } catch (e: any) { toast(e.message || "Impossible"); }
+  };
+
   if (!d) return <View style={{ flex: 1, backgroundColor: colors.surface }}><AppHeader title="Litige" back /><ActivityIndicator color={colors.brandPrimary} style={{ marginTop: 40 }} /></View>;
 
   return (
@@ -99,6 +111,16 @@ export default function Litige() {
         </View>
       ) : null}
 
+      {d.my_role === "kwabo" && d.order?.status === "DISPUTED" ? (
+        <View style={styles.resolveBar}>
+          <Text variant="caption" muted style={{ marginBottom: spacing.sm }}>Décision KWABO — clôturer ce litige :</Text>
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            <Button title="Rembourser l'acheteur" kind="accent" onPress={() => resolve("refund")} style={{ flex: 1 }} testID="resolve-refund" />
+            <Button title="Payer le vendeur" kind="primary" onPress={() => resolve("release")} style={{ flex: 1 }} testID="resolve-release" />
+          </View>
+        </View>
+      ) : null}
+
       <View style={[styles.composer, { paddingBottom: insets.bottom || spacing.md }]}>
         <Pressable testID="dispute-attach" onPress={attach} style={styles.attachBtn}><Icon name="paperclip" size={22} color={colors.brandPrimary} /></Pressable>
         <TextInput testID="dispute-input" value={text} onChangeText={setText} placeholder="Votre message…" placeholderTextColor={colors.muted} style={styles.input} multiline />
@@ -118,6 +140,7 @@ const useStyles = makeStyles((colors) => ({
   them: { alignSelf: "flex-start", backgroundColor: colors.surfaceSecondary, borderColor: colors.border },
   msgPhoto: { width: 180, height: 180, borderRadius: radius.sm, marginTop: 4, backgroundColor: colors.surfaceTertiary },
   preview: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  resolveBar: { padding: spacing.lg, paddingBottom: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surfaceSecondary },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: spacing.sm, padding: spacing.md, paddingHorizontal: spacing.lg, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface },
   attachBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
   input: { flex: 1, maxHeight: 100, backgroundColor: colors.surfaceTertiary, borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: 10, color: colors.onSurface, fontFamily: fonts.text, fontSize: 15 },

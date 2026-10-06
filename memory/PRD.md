@@ -64,6 +64,11 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Paiement Mobile Money réel **FedaPay** branché (sandbox → live) : création de transaction, page de paiement, webhook de confirmation idempotent. Reste en mode simulé tant que les clés ne sont pas renseignées (voir /app/FEDAPAY_SETUP.md).
 - Tests : 15/15 nouveaux tests pytest OK (export CSV, suspension, fil de litige) ; paiement simulé préservé vérifié.
 
+### Itération 4 (Suivi auto paiement, Historique suspension, Clôture litige)
+- Suivi auto : l'écran de commande sonde plus vite (3 s) tant que le paiement est en attente et affiche une bannière ; mise à jour automatique à la confirmation FedaPay.
+- Historique de suspension : chaque suspension/réactivation enregistre motif + auteur + date, visible par le staff sur le profil du membre.
+- Clôture de litige depuis le fil : KWABO peut rembourser l'acheteur ou payer le vendeur directement dans la messagerie du litige.
+
 ## Backlog
 - P1 : galerie multi-photos + réorganisation, attributs dynamiques par catégorie dans le wizard.
 - P2 : recherche IA (compréhension requête), mes ventes côté vendeur en onglet dédié, avis acheteur.
@@ -71,3 +76,9 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 
 ## Known notes
 - Paiement et OTP sont simulés (démo). Google Auth réel via Emergent.
+
+
+## Connexion Google (Emergent) — terminée
+- Boutons Google sur Connexion et Inscription, en parallèle de l'e-mail/mot de passe.
+- Retour web (session_id dans l'URL) + démarrage à froid / lien profond sur mobile gérés.
+- Le compte existant avec le même e-mail est réutilisé (pas de doublon), avatar Google récupéré.

@@ -14,7 +14,19 @@ export default function Register() {
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const { colors } = useTheme();
-  const { signUp } = useAuth();
+  const { signUp, signInGoogle } = useAuth();
+  const [gLoading, setGLoading] = useState(false);
+  const google = async () => {
+    setErr(null);
+    setGLoading(true);
+    try {
+      await signInGoogle();
+    } catch {
+      setErr("Connexion Google impossible.");
+    } finally {
+      setGLoading(false);
+    }
+  };
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -51,6 +63,7 @@ export default function Register() {
           <Field label="E-mail" testID="reg-email" value={email} onChangeText={setEmail} placeholder="vous@exemple.bj" autoCapitalize="none" keyboardType="email-address" />
           <Field label="Mot de passe" testID="reg-password" value={password} onChangeText={setPassword} placeholder="6 caractères minimum" secureTextEntry />
           <Button title="Créer mon compte" testID="reg-submit" onPress={submit} loading={loading} full />
+          <Button title="S'inscrire avec Google" kind="ghost" icon="google" onPress={google} loading={gLoading} full testID="reg-google" />
         </View>
 
         <Pressable testID="go-login" onPress={() => router.replace("/(auth)/login")} style={{ marginTop: spacing.xl, alignItems: "center" }}>

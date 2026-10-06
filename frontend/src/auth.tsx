@@ -74,11 +74,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const findSession = (url?: string | null) => url?.match(/[?#&]session_id=([^&#]+)/)?.[1];
     (async () => {
+      try {
+        if (Platform.OS === "web" && typeof window !== "undefined") {
+          const sid = findSession(window.location.href);
+          if (sid) {
+            await exchange(decodeURIComponent(sid));
+            const clean = (s: string) => s.replace(/([?#&])session_id=[^&#]*&?/, "$1").replace(/[?#&]$/, "");
+            const search = clean(window.location.search);
+            const hash = clean(window.location.hash);
+            window.history.replaceState(window.history.state, "", window.location.pathname + search + hash);
+            return;
+          }
+        } else {
+          const sid = findSession(await Linking.getInitialURL());
+          if (sid) {
+            await exchange(decodeURIComponent(sid));
+            return;
+          }
+        }
+      } catch {
+        // échange Google échoué : on retombe sur la session existante
+      }
       await refresh();
-      setLoading(false);
-    })();
-  }, [refresh]);
+    })().finally(() => setLoading(false));
+
+    if (Platform.OS === "web") return;
+    const sub = Linking.addEventListener("url", (e) => {
+      const sid = findSession(e.url);
+      if (sid) exchange(decodeURIComponent(sid)).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [refresh, exchange]);
 
   const signInEmail = async (email: string, password: string) => {
     const r = await api.post<{ token: string; user: User }>("/auth/login", { email, password });

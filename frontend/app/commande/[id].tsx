@@ -33,7 +33,14 @@ export default function Commande() {
   const qc = useQueryClient();
   const toast = useToast();
 
-  const q = useQuery({ queryKey: ["order", id], queryFn: () => api.get(`/orders/${id}`), refetchInterval: 6000 });
+  const q = useQuery({
+    queryKey: ["order", id],
+    queryFn: () => api.get(`/orders/${id}`),
+    refetchInterval: (query: any) => {
+      const st = query?.state?.data?.status;
+      return st === "PAYMENT_PENDING" ? 3000 : 6000;
+    },
+  });
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [rateOpen, setRateOpen] = useState(false);
@@ -116,6 +123,11 @@ export default function Commande() {
         </View>
 
         {/* Special states */}
+        {o.status === "PAYMENT_PENDING" && o.payment_status === "pending" ? (
+          <View style={{ marginBottom: spacing.md }}>
+            <Notice tone="info" icon="timer-sand">Paiement Mobile Money en attente de confirmation. Cet écran se mettra à jour automatiquement dès l'encaissement.</Notice>
+          </View>
+        ) : null}
         {o.status === "DISPUTED" ? <Notice tone="warning" icon="scale-balance">Litige en cours. L'argent reste bloqué le temps que l'équipe KWABO tranche.{o.dispute_reason ? `\nMotif : ${o.dispute_reason}` : ""}</Notice> : null}
         {o.status === "DISPUTED" ? (
           <Button title="Ouvrir le fil du litige" kind="secondary" icon="forum-outline" onPress={() => router.push(`/litige/${id}`)} full style={{ marginTop: spacing.sm }} testID="open-dispute-thread" />
