@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { View, ScrollView, Pressable, ActivityIndicator } from "react-native";
+import { View, ScrollView, Pressable, ActivityIndicator, Platform } from "react-native";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -44,11 +44,23 @@ export default function Paiement() {
         listing_id: id, delivery_mode: mode, payment_method: method,
         offer_amount: offer ? itemPrice : undefined,
       });
-      await api.post(`/orders/${order.order_id}/pay`);
+      const res = await api.post<{ mode: string; payment_url?: string; order_id: string }>(`/orders/${order.order_id}/pay`);
       qc.invalidateQueries({ queryKey: ["purchases"] });
       qc.invalidateQueries({ queryKey: ["listing", id] });
-      toast("Paiement sécurisé effectué");
-      router.replace(`/commande/${order.order_id}`);
+      if (res.mode === "fedapay" && res.payment_url) {
+        // Real Mobile Money: open FedaPay hosted page, then watch the order
+        if (Platform.OS === "web") {
+          window.location.assign(res.payment_url);
+        } else {
+          const WebBrowser = require("expo-web-browser");
+          await WebBrowser.openBrowserAsync(res.payment_url);
+          toast("Après le paiement, le suivi se met à jour automatiquement.");
+          router.replace(`/commande/${order.order_id}`);
+        }
+      } else {
+        toast("Paiement sécurisé effectué");
+        router.replace(`/commande/${order.order_id}`);
+      }
     } catch (e: any) {
       toast(e.message || "Paiement impossible");
     } finally {

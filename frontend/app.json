@@ -21,7 +21,10 @@
         "backgroundColor": "#0A3D38"
       },
       "package": "com.emergent.mvptomobile.rg2jsw",
-      "permissions": ["CAMERA", "READ_MEDIA_IMAGES"]
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -44,7 +47,8 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-status-bar",
-      "@react-native-vector-icons/material-design-icons"
+      "@react-native-vector-icons/material-design-icons",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true

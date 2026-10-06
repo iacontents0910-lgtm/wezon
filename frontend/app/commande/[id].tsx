@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View, ScrollView, Pressable, Modal, ActivityIndicator, TextInput } from "react-native";
 import { Image } from "expo-image";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
@@ -26,6 +26,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 export default function Commande() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const { colors } = useTheme();
@@ -116,6 +117,9 @@ export default function Commande() {
 
         {/* Special states */}
         {o.status === "DISPUTED" ? <Notice tone="warning" icon="scale-balance">Litige en cours. L'argent reste bloqué le temps que l'équipe KWABO tranche.{o.dispute_reason ? `\nMotif : ${o.dispute_reason}` : ""}</Notice> : null}
+        {o.status === "DISPUTED" ? (
+          <Button title="Ouvrir le fil du litige" kind="secondary" icon="forum-outline" onPress={() => router.push(`/litige/${id}`)} full style={{ marginTop: spacing.sm }} testID="open-dispute-thread" />
+        ) : null}
         {o.status === "REFUNDED" ? <Notice tone="success" icon="cash-refund">Vous avez été remboursé(e).</Notice> : null}
         {o.status === "CANCELLED" ? <Notice tone="error" icon="close-circle-outline">Commande annulée.</Notice> : null}
 

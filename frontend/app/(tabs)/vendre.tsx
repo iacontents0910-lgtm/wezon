@@ -259,7 +259,7 @@ export default function Vendre() {
       </ScrollView>
 
       {/* Sticky footer */}
-      <View style={[styles.footer, { paddingBottom: insets.bottom || spacing.md }]}>
+      <View style={[styles.footer, { paddingBottom: (insets.bottom || spacing.md) + 64 }]}>
         {step > 0 ? <Button title="Retour" kind="ghost" onPress={() => { setErr(null); setStep((s) => s - 1); }} style={{ flex: 1 }} /> : null}
         {step < STEPS.length - 1 ? (
           <Button title="Suivant" onPress={next} style={{ flex: 2 }} testID="sell-next" />

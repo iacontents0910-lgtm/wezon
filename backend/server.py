@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 import domain
 import seed as seed_mod
 import storage as store
+import fedapay
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -91,6 +92,7 @@ def public_user(user: dict) -> dict:
         "city": user.get("city"),
         "avatar": user.get("avatar"),
         "role": user.get("role", "user"),
+        "suspended": user.get("suspended", False),
         "phone_verified": user.get("phone_verified", False),
         "profile_complete": user.get("profile_complete", False),
         "identity_verified": user.get("identity_verified", False),
@@ -167,6 +169,11 @@ async def require_moderator(user: dict = Depends(get_user)) -> dict:
     if not _has_role(user, {"moderator"}):
         raise HTTPException(status_code=403, detail="Accès réservé à la modération")
     return user
+
+
+def ensure_active(user: dict):
+    if user.get("suspended"):
+        raise HTTPException(status_code=403, detail="Votre compte est suspendu. Contactez le support KWABO.")
 
 
 DEFAULT_SETTINGS = {
@@ -475,6 +482,10 @@ async def list_listings(
         query["price"] = {**query.get("price", {}), "$lte": max}
     rows = await db.listings.find(query, NO_ID).to_list(500)
 
+    # hide listings from suspended sellers
+    suspended = {u["user_id"] for u in await db.users.find({"suspended": True}, {"user_id": 1, "_id": 0}).to_list(500)}
+    rows = [l for l in rows if l["seller_id"] not in suspended]
+
     if q:
         words = [w for w in "".join(ch if ch.isalnum() else " " for ch in q.lower()).split() if len(w) > 1]
         def match(l):
@@ -503,6 +514,9 @@ async def get_listing(listing_id: str, viewer: Optional[dict] = Depends(optional
     l = await db.listings.find_one({"listing_id": listing_id, "deleted_at": None}, NO_ID)
     if not l:
         raise HTTPException(status_code=404, detail="Annonce introuvable")
+    seller = await db.users.find_one({"user_id": l["seller_id"]}, {"suspended": 1, "_id": 0})
+    if seller and seller.get("suspended") and not (viewer and (viewer["user_id"] == l["seller_id"] or viewer.get("role") in STAFF_ROLES)):
+        raise HTTPException(status_code=404, detail="Annonce indisponible")
     await db.listings.update_one({"listing_id": listing_id}, {"$inc": {"views": 1}})
     l["views"] = l.get("views", 0) + 1
     out = await listing_out(l, viewer)
@@ -515,6 +529,7 @@ async def get_listing(listing_id: str, viewer: Optional[dict] = Depends(optional
 
 @api.post("/listings")
 async def create_listing(body: ListingIn, user: dict = Depends(get_user)):
+    ensure_active(user)
     f = trust_facts(user)
     lvl = domain.trust_level(f)
     limit = domain.LIMITS_BY_LEVEL[lvl]["maxActiveListings"]
@@ -612,6 +627,7 @@ async def conv_out(c: dict, user: dict) -> dict:
 
 @api.post("/conversations")
 async def create_conversation(body: dict, user: dict = Depends(get_user)):
+    ensure_active(user)
     listing_id = body["listing_id"]
     listing = await db.listings.find_one({"listing_id": listing_id, "deleted_at": None}, NO_ID)
     if not listing:
@@ -793,6 +809,7 @@ async def order_out(o: dict) -> dict:
 
 @api.post("/orders")
 async def create_order(body: OrderIn, user: dict = Depends(get_user)):
+    ensure_active(user)
     listing = await db.listings.find_one({"listing_id": body.listing_id, "deleted_at": None}, NO_ID)
     if not listing:
         raise HTTPException(status_code=404, detail="Annonce introuvable")
@@ -873,6 +890,20 @@ async def refund_order(o: dict, by: str = "admin"):
                  f"Vous serez remboursé(e) de {domain.format_fcfa(refund_amount)}.", f"/commande/{o['order_id']}")
 
 
+async def mark_order_paid(o: dict):
+    """Shared escrow transition after a confirmed payment (simulated or FedaPay)."""
+    if o["status"] != "PAYMENT_PENDING":
+        return
+    await advance(o, "PAYMENT_CONFIRMED", "system")
+    await advance(o, "FUNDS_HELD", "system")
+    await advance(o, "SELLER_NOTIFIED", "system")
+    listing = await db.listings.find_one({"listing_id": o["listing_id"]}, NO_ID)
+    await db.listings.update_one({"listing_id": o["listing_id"]}, {"$set": {"sold": True}})
+    await db.orders.update_one({"order_id": o["order_id"]}, {"$set": {"payment_status": "paid", "paid_at": now_iso()}})
+    await notify(o["seller_id"], "Vous avez une vente !",
+                 f"Paiement sécurisé reçu pour « {listing['title']} ». Préparez la remise.", f"/commande/{o['order_id']}")
+
+
 @api.post("/orders/{oid}/pay")
 async def pay_order(oid: str, user: dict = Depends(get_user)):
     o = await db.orders.find_one({"order_id": oid}, NO_ID)
@@ -880,15 +911,63 @@ async def pay_order(oid: str, user: dict = Depends(get_user)):
         raise HTTPException(status_code=404, detail="Commande introuvable")
     if o["status"] != "PAYMENT_PENDING":
         raise HTTPException(status_code=400, detail="Paiement déjà traité.")
-    # Simulated Mobile Money: auto-advance system steps
-    await advance(o, "PAYMENT_CONFIRMED", "system")
-    await advance(o, "FUNDS_HELD", "system")
-    await advance(o, "SELLER_NOTIFIED", "system")
-    listing = await db.listings.find_one({"listing_id": o["listing_id"]}, NO_ID)
-    await db.listings.update_one({"listing_id": o["listing_id"]}, {"$set": {"sold": True}})
-    await notify(o["seller_id"], "Vous avez une vente !",
-                 f"Paiement sécurisé reçu pour « {listing['title']} ». Préparez la remise.", f"/commande/{oid}")
-    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+    # Real Mobile Money via FedaPay when configured; otherwise simulated.
+    if fedapay.enabled():
+        try:
+            tx = await fedapay.create_transaction(o, user)
+        except Exception as e:
+            logger.error("FedaPay create failed: %s", e)
+            raise HTTPException(status_code=502, detail="Le service de paiement est momentanément indisponible.")
+        await db.orders.update_one({"order_id": oid}, {"$set": {
+            "payment_status": "pending", "fedapay_id": tx["transaction_id"],
+            "fedapay_reference": tx.get("reference")}})
+        return {"mode": "fedapay", "payment_url": tx["payment_url"], "order_id": oid}
+    # Simulated Mobile Money
+    await mark_order_paid(o)
+    out = await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+    out["mode"] = "simulated"
+    return out
+
+
+@api.post("/webhooks/fedapay")
+async def fedapay_webhook(request: Request):
+    raw = await request.body()
+    signature = request.headers.get("x-fedapay-signature", "")
+    if not fedapay.verify_signature(raw, signature):
+        raise HTTPException(status_code=400, detail="Signature invalide")
+    try:
+        event = await request.json()
+    except Exception:
+        return {"received": True}
+    name = event.get("name")
+    obj = (event.get("data") or {}).get("object") or {}
+    tx_id = obj.get("id")
+    if not tx_id or not fedapay.enabled():
+        return {"received": True}
+    try:
+        tx = await fedapay.get_transaction(tx_id)
+    except Exception as e:
+        logger.error("FedaPay fetch failed: %s", e)
+        return {"received": True}
+    order_id = (tx.get("custom_metadata") or {}).get("order_id")
+    if not order_id:
+        return {"received": True}
+    o = await db.orders.find_one({"order_id": order_id}, NO_ID)
+    if not o:
+        return {"received": True}
+    status = tx.get("status")
+    if name == "transaction.approved" and status == "approved":
+        await mark_order_paid(o)  # idempotent (guards on PAYMENT_PENDING)
+    elif name in ("transaction.declined", "transaction.canceled"):
+        if o.get("payment_status") == "pending":
+            await db.orders.update_one({"order_id": order_id}, {"$set": {"payment_status": "failed"}})
+    return {"received": True}
+
+
+@api.get("/webhooks/fedapay/return")
+async def fedapay_return(id: Optional[str] = None, status: Optional[str] = None):
+    # UX redirect target only; real confirmation happens via the webhook.
+    return {"received": True, "transaction_id": id, "display_status": status}
 
 
 @api.get("/orders/{oid}")
@@ -1144,6 +1223,100 @@ async def my_payouts(user: dict = Depends(get_user)):
     rows = await db.payouts.find({"seller_id": user["user_id"], "kind": {"$ne": "refund"}}, NO_ID).to_list(200)
     rows.sort(key=lambda p: p.get("created_at", ""), reverse=True)
     return rows
+
+
+# ---- Finance CSV export ----
+def _csv_cell(v) -> str:
+    s = "" if v is None else str(v)
+    if any(c in s for c in [",", '"', "\n"]):
+        s = '"' + s.replace('"', '""') + '"'
+    return s
+
+
+@api.get("/admin/finance/export")
+async def export_finance(user: dict = Depends(require_finance)):
+    payouts = await db.payouts.find({}, NO_ID).to_list(5000)
+    payouts.sort(key=lambda p: p.get("created_at", ""))
+    led = await db.ledger.find({}, NO_ID).to_list(5000)
+    led.sort(key=lambda e: e.get("created_at", ""))
+    lines = ["type,id,order_id,beneficiaire,montant_fcfa,methode,statut,date"]
+    for p in payouts:
+        kind = "remboursement" if p.get("kind") == "refund" else "versement"
+        lines.append(",".join(_csv_cell(x) for x in [
+            kind, p["payout_id"], p.get("order_id"), p.get("seller_name"),
+            p["amount"], p.get("payment_method"), p.get("status"), p.get("created_at"),
+        ]))
+    for e in led:
+        if e["type"] == "commission":
+            lines.append(",".join(_csv_cell(x) for x in [
+                "commission", e["entry_id"], e.get("order_id"), "KWABO",
+                e["amount"], "", "encaissee", e.get("created_at"),
+            ]))
+    csv = "\n".join(lines)
+    await log_audit(user, "finance.export", "payouts", "csv")
+    headers = {"Content-Disposition": "attachment; filename=kwabo-finance.csv"}
+    return Response(content=csv, media_type="text/csv", headers=headers)
+
+
+# ---- Member suspension ----
+@api.post("/admin/users/{uid}/suspend")
+async def suspend_user(uid: str, body: dict, user: dict = Depends(require_admin)):
+    target = await db.users.find_one({"user_id": uid, "deleted_at": None}, NO_ID)
+    if not target:
+        raise HTTPException(status_code=404, detail="Membre introuvable")
+    if target.get("role") in ("admin", "super_admin"):
+        raise HTTPException(status_code=400, detail="Impossible de suspendre un administrateur.")
+    suspended = bool(body.get("suspended"))
+    await db.users.update_one({"user_id": uid}, {"$set": {"suspended": suspended, "suspend_reason": body.get("reason")}})
+    await log_audit(user, "user.suspend" if suspended else "user.reactivate", "users", uid,
+                    {"suspended": target.get("suspended", False)}, {"suspended": suspended})
+    await notify(uid, "Compte suspendu" if suspended else "Compte réactivé",
+                 body.get("reason") or ("Votre compte a été suspendu par KWABO." if suspended else "Votre compte est de nouveau actif."),
+                 "/compte")
+    return {"suspended": suspended}
+
+
+# ---- Dispute thread (buyer / seller / KWABO) ----
+@api.get("/orders/{oid}/dispute")
+async def get_dispute(oid: str, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    is_staff = user.get("role") in STAFF_ROLES
+    if not o or (user["user_id"] not in (o["buyer_id"], o["seller_id"]) and not is_staff):
+        raise HTTPException(status_code=404, detail="Litige introuvable")
+    msgs = await db.dispute_messages.find({"order_id": oid}, NO_ID).to_list(500)
+    msgs.sort(key=lambda m: m.get("created_at", ""))
+    role = "buyer" if user["user_id"] == o["buyer_id"] else ("seller" if user["user_id"] == o["seller_id"] else "kwabo")
+    return {
+        "order": await order_out(o),
+        "reason": o.get("dispute_reason"),
+        "seller_contested": o.get("seller_contested", False),
+        "my_role": role,
+        "messages": msgs,
+    }
+
+
+@api.post("/orders/{oid}/dispute/messages")
+async def post_dispute_message(oid: str, body: dict, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    is_staff = user.get("role") in STAFF_ROLES
+    if not o or (user["user_id"] not in (o["buyer_id"], o["seller_id"]) and not is_staff):
+        raise HTTPException(status_code=404, detail="Litige introuvable")
+    role = "buyer" if user["user_id"] == o["buyer_id"] else ("seller" if user["user_id"] == o["seller_id"] else "kwabo")
+    text = (body.get("text") or "").strip()
+    photo = body.get("photo")
+    if not text and not photo:
+        raise HTTPException(status_code=400, detail="Message vide.")
+    msg = {
+        "message_id": new_id("dmsg"), "order_id": oid, "sender_id": user["user_id"],
+        "sender_name": "KWABO" if role == "kwabo" else user.get("name"), "role": role,
+        "text": text, "photo": photo, "created_at": now_iso(),
+    }
+    await db.dispute_messages.insert_one({k: v for k, v in msg.items()})
+    # notify the other parties
+    targets = {o["buyer_id"], o["seller_id"]} - {user["user_id"]}
+    for t in targets:
+        await notify(t, "Litige — nouveau message", (text[:60] or "Photo ajoutée"), f"/litige/{oid}")
+    return {k: v for k, v in msg.items() if k != "_id"}
 
 
 # ---- Team / roles ----

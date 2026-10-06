@@ -3,17 +3,20 @@ import { View, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
-import { Text, Button, Pill } from "@/src/components/ui";
+import { Text, Button, Pill, Notice, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { ListingCard } from "@/src/components/ListingCard";
 import { api } from "@/src/api";
+import { useAuth } from "@/src/auth";
 import { makeStyles, useTheme, spacing, radius } from "@/src/theme";
 
 export default function Vendeur() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const styles = useStyles();
   const { colors } = useTheme();
+  const { user } = useAuth();
   const qc = useQueryClient();
+  const toast = useToast();
   const q = useQuery({ queryKey: ["seller", id], queryFn: () => api.get(`/sellers/${id}`) });
   const s = q.data;
 
@@ -22,6 +25,16 @@ export default function Vendeur() {
   const follow = async () => {
     await api.post(`/sellers/${id}/follow`);
     qc.invalidateQueries({ queryKey: ["seller", id] });
+  };
+
+  const isStaff = user && ["admin", "super_admin", "moderator", "finance"].includes(user.role);
+  const toggleSuspend = async () => {
+    try {
+      await api.post(`/admin/users/${id}/suspend`, { suspended: !s.suspended, reason: s.suspended ? null : "Activité suspecte" });
+      qc.invalidateQueries({ queryKey: ["seller", id] });
+      qc.invalidateQueries({ queryKey: ["listings"] });
+      toast(s.suspended ? "Membre réactivé" : "Membre suspendu");
+    } catch (e: any) { toast(e.message || "Impossible"); }
   };
 
   const col = (i: number) => (s.listings || []).filter((_: any, idx: number) => idx % 2 === i);
@@ -39,6 +52,11 @@ export default function Vendeur() {
           </View>
           <Button title={s.is_following ? "Ne plus suivre" : "+ Suivre"} kind={s.is_following ? "secondary" : "primary"} onPress={follow} style={{ marginTop: spacing.md, minWidth: 160 }} testID="follow-btn" />
         </View>
+
+        {s.suspended ? <View style={{ marginTop: spacing.lg }}><Notice tone="error" icon="account-cancel-outline">Ce membre est suspendu. Ses annonces sont masquées.</Notice></View> : null}
+        {isStaff ? (
+          <Button title={s.suspended ? "Réactiver ce membre" : "Suspendre ce membre"} kind={s.suspended ? "secure" : "ghost"} icon={s.suspended ? "account-check-outline" : "account-cancel-outline"} onPress={toggleSuspend} full style={{ marginTop: spacing.md }} testID="toggle-suspend" />
+        ) : null}
 
         <View style={styles.stats}>
           <Stat label="Annonces" value={s.listings?.length || 0} />

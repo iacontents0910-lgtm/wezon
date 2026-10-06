@@ -1,6 +1,7 @@
 import React from "react";
 import { View, FlatList, RefreshControl } from "react-native";
 import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, EmptyState, Notice, useToast } from "@/src/components/ui";
@@ -12,6 +13,7 @@ import { makeStyles, useTheme, spacing, radius } from "@/src/theme";
 export default function Litiges() {
   const styles = useStyles();
   const { colors } = useTheme();
+  const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["disputes"], queryFn: () => api.get("/admin/disputes") });
@@ -44,6 +46,8 @@ export default function Litiges() {
               </View>
             </View>
             {item.dispute_reason ? <View style={{ marginTop: spacing.sm }}><Notice tone="warning" icon="alert-outline">{item.dispute_reason}</Notice></View> : null}
+            {item.seller_contested ? <View style={{ marginTop: spacing.sm }}><Notice tone="info" icon="scale-balance">Le vendeur conteste ce litige.</Notice></View> : null}
+            <Button title="Ouvrir le fil du litige" kind="ghost" icon="forum-outline" onPress={() => router.push(`/litige/${item.order_id}`)} full style={{ marginTop: spacing.sm }} testID={`thread-${item.order_id}`} />
             <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.md }}>
               <Button title="Rembourser l'acheteur" kind="accent" onPress={() => resolve(item.order_id, "refund")} style={{ flex: 1 }} testID={`refund-${item.order_id}`} />
               <Button title="Payer le vendeur" kind="primary" onPress={() => resolve(item.order_id, "release")} style={{ flex: 1 }} testID={`release-${item.order_id}`} />

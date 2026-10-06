@@ -1,10 +1,10 @@
 import React from "react";
-import { View, ScrollView, RefreshControl } from "react-native";
+import { View, ScrollView, RefreshControl, Platform } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, Pill, EmptyState, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
-import { api } from "@/src/api";
+import { api, loadToken } from "@/src/api";
 import { fcfa, timeAgo } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius } from "@/src/theme";
 
@@ -24,6 +24,29 @@ export default function Finance() {
     } catch (e: any) { toast(e.message || "Impossible"); }
   };
 
+  const exportCsv = async () => {
+    try {
+      const token = await loadToken();
+      const res = await fetch(api.base + "/admin/finance/export", { headers: { Authorization: `Bearer ${token}` } });
+      const text = await res.text();
+      if (Platform.OS === "web") {
+        const blob = new Blob([text], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = "kwabo-finance.csv"; a.click();
+        URL.revokeObjectURL(url);
+        toast("Export téléchargé");
+      } else {
+        const FileSystem = require("expo-file-system/legacy");
+        const Sharing = require("expo-sharing");
+        const uri = FileSystem.cacheDirectory + "kwabo-finance.csv";
+        await FileSystem.writeAsStringAsync(uri, text);
+        if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "text/csv", dialogTitle: "Export comptable KWABO" });
+        toast("Export prêt");
+      }
+    } catch { toast("Export impossible"); }
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Finance" back />
@@ -36,6 +59,8 @@ export default function Finance() {
           <Tile label="Remboursements" value={fcfa(d?.refunds_total || 0)} />
           <Tile label="Seuil double validation" value={fcfa(d?.four_eyes_threshold || 0)} />
         </View>
+
+        <Button title="Exporter en CSV (compta)" kind="secondary" icon="file-download-outline" onPress={exportCsv} full style={{ marginTop: spacing.lg }} testID="export-csv" />
 
         <Text variant="h3" style={{ marginTop: spacing.xl, marginBottom: spacing.sm }}>Versements en attente</Text>
         {d && d.pending_payouts.length === 0 ? (

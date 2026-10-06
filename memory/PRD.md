@@ -56,8 +56,15 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Paramètres plateforme pilotent le calcul des prix et la négociation (compute_price, offres).
 - Tests : 24/24 nouveaux tests pytest OK (59/60 global). Upload photos (Object Storage) 200 OK.
 
+### Itération 3 (Export CSV, Suspension, Messagerie litige, FedaPay)
+- Export comptable CSV depuis l'écran Finance (versements, remboursements, commissions).
+- Suspension de membre (staff) : masque les annonces du vendeur, bloque ses écritures ; bannière + réactivation.
+- Messagerie de litige dédiée (acheteur / vendeur / KWABO) avec photos jointes (/litige/[id]).
+- Correctif : bandeau d'action de l'assistant « Vendre » remonté au-dessus de la barre d'onglets (boutons Suivant/Retour de nouveau cliquables).
+- Paiement Mobile Money réel **FedaPay** branché (sandbox → live) : création de transaction, page de paiement, webhook de confirmation idempotent. Reste en mode simulé tant que les clés ne sont pas renseignées (voir /app/FEDAPAY_SETUP.md).
+- Tests : 15/15 nouveaux tests pytest OK (export CSV, suspension, fil de litige) ; paiement simulé préservé vérifié.
+
 ## Backlog
-- P1 : vraie intégration Mobile Money (agrégateur), vrai SMS OTP, finance admin détaillée.
 - P1 : galerie multi-photos + réorganisation, attributs dynamiques par catégorie dans le wizard.
 - P2 : recherche IA (compréhension requête), mes ventes côté vendeur en onglet dédié, avis acheteur.
 - P2 : mode sombre toggle manuel, carte/localisation des annonces.
