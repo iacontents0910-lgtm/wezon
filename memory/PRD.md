@@ -1,0 +1,66 @@
+# KWABO — PRD & Build Log
+
+## Problem statement
+Application mobile KWABO : marketplace sécurisée pour le Bénin. Achat/vente d'articles
+(téléphones, ordinateurs, électroménager, mode). Paiement Mobile Money (MTN MoMo / Moov Money)
+avec séquestre (escrow) : l'argent est gardé par KWABO jusqu'à la confirmation de réception
+par l'acheteur. Négociation d'offres, badges/niveaux de confiance, modération des annonces,
+résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + HTML).
+
+## User choices
+- Périmètre : complet (acheteur + vendeur + admin)
+- Paiement : simulé (flux escrow complet, aucun débit réel)
+- Auth : e-mail + mot de passe (JWT) + Google (Emergent) + téléphone OTP (mode démo)
+- Recherche : mots-clés + filtres (pas d'IA pour l'instant)
+- Design : identité KWABO (teal #0A3D38 + orange #D2603A), clair + sombre
+
+## Architecture
+- Frontend : Expo Router (React Native), react-query, thème clair/sombre (src/theme.ts),
+  polices Bricolage Grotesque + Inter (expo-font), icônes @react-native-vector-icons MDI.
+- Backend : FastAPI + MongoDB (motor). Routes préfixées /api.
+  - domain.py : pricing (5% commission, 1.95% frais MoMo), trust levels/badges,
+    offers (plancher 50%, 3 tours), machine à états commande/escrow, détection de contact.
+  - seed.py : 4 villes, 5 catégories, 3 vendeurs démo, 9 annonces (photos Unsplash), 1 admin.
+  - storage.py : Emergent Object Storage (upload photos annonces).
+- Auth JWT (bcrypt) + Emergent Google (/auth/session) + OTP téléphone (dev_code).
+
+## Personas
+- Acheteur : explore, négocie, achète en paiement protégé, suit sa commande, note le vendeur.
+- Vendeur : publie une annonce (modération), gère offres et commandes, reçoit les fonds après confirmation.
+- Admin : tableau de bord KPI, modération des annonces, résolution des litiges.
+
+## Implemented (2026-06)
+- Accueil (hero escrow, catégories, annonces récentes, how-it-works, section confiance).
+- Recherche + filtres (ville, état, tri, vendeurs vérifiés) + chips catégories.
+- Détail annonce (photos, prix, badges vendeur, acheter/proposer/contacter, similaires).
+- Profil vendeur (stats, badges, annonces, avis) + suivre.
+- Chat + négociation (offres, contre-offres, accept/refus, avertissement partage de contact).
+- Checkout Mobile Money simulé (remise, MTN/Moov, décomposition prix, escrow).
+- Suivi commande (timeline escrow, code de remise, confirmation, litige, notation).
+- Assistant de vente multi-étapes avec upload de photos (Object Storage).
+- Mes achats / mes annonces / favoris / notifications.
+- Espace admin : dashboard, modération (valider/refuser), litiges (rembourser/payer).
+- Tests : 35/36 pytest backend OK ; flux escrow complet validé end-to-end ; frontend login+home vérifiés.
+
+### Itération 2 (Phases 5 & 6 — Finance + Backoffice admin)
+- Versements vendeur créés à la libération des fonds (commission 5%, grand livre), four-eyes > seuil.
+- Écran "Mes ventes & versements" (vendeur) : commandes reçues + historique des versements.
+- Litiges : réponse vendeur (accepter remboursement / contester → arbitrage KWABO).
+- Espace admin complet avec rôles : super_admin > admin > {moderator, finance}.
+  - Tableau de bord : périodes 7/30/90 j, KPIs, graphique ventes/jour, entonnoir de conversion.
+  - Finance : revenus/versements/remboursements, validation des versements (double validation).
+  - Catalogue : ajout de catégories et sous-catégories (reflété dans vente/recherche).
+  - Équipe & rôles : attribution/révocation (super admin), garantie d'au moins 1 super admin.
+  - Paramètres : commission, frais, négociation, délais, seuil double validation (versionnés).
+  - Journal d'audit : toutes les actions admin tracées.
+- Paramètres plateforme pilotent le calcul des prix et la négociation (compute_price, offres).
+- Tests : 24/24 nouveaux tests pytest OK (59/60 global). Upload photos (Object Storage) 200 OK.
+
+## Backlog
+- P1 : vraie intégration Mobile Money (agrégateur), vrai SMS OTP, finance admin détaillée.
+- P1 : galerie multi-photos + réorganisation, attributs dynamiques par catégorie dans le wizard.
+- P2 : recherche IA (compréhension requête), mes ventes côté vendeur en onglet dédié, avis acheteur.
+- P2 : mode sombre toggle manuel, carte/localisation des annonces.
+
+## Known notes
+- Paiement et OTP sont simulés (démo). Google Auth réel via Emergent.

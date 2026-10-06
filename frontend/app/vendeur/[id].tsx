@@ -1,0 +1,86 @@
+import React from "react";
+import { View, ScrollView, ActivityIndicator } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AppHeader } from "@/src/components/AppHeader";
+import { Text, Button, Pill } from "@/src/components/ui";
+import { Icon } from "@/src/components/Icon";
+import { ListingCard } from "@/src/components/ListingCard";
+import { api } from "@/src/api";
+import { makeStyles, useTheme, spacing, radius } from "@/src/theme";
+
+export default function Vendeur() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["seller", id], queryFn: () => api.get(`/sellers/${id}`) });
+  const s = q.data;
+
+  if (!s) return <View style={{ flex: 1, backgroundColor: colors.surface }}><AppHeader title="Vendeur" back /><ActivityIndicator color={colors.brandPrimary} style={{ marginTop: 40 }} /></View>;
+
+  const follow = async () => {
+    await api.post(`/sellers/${id}/follow`);
+    qc.invalidateQueries({ queryKey: ["seller", id] });
+  };
+
+  const col = (i: number) => (s.listings || []).filter((_: any, idx: number) => idx % 2 === i);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+      <AppHeader title={s.name} back />
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl }} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <View style={styles.avatar}><Text variant="h1" color={colors.onBrandPrimary}>{s.name?.[0]}</Text></View>
+          <Text variant="h2" style={{ marginTop: spacing.sm }}>{s.name}</Text>
+          <Text variant="small" muted>{s.city} · membre depuis {s.since}</Text>
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap", justifyContent: "center", marginTop: spacing.sm }}>
+            {s.badges?.map((b: string) => <Pill key={b} label={b} tone={b === "Identité vérifiée" ? "verified" : "muted"} icon={b === "Identité vérifiée" ? "check-decagram" : undefined} />)}
+          </View>
+          <Button title={s.is_following ? "Ne plus suivre" : "+ Suivre"} kind={s.is_following ? "secondary" : "primary"} onPress={follow} style={{ marginTop: spacing.md, minWidth: 160 }} testID="follow-btn" />
+        </View>
+
+        <View style={styles.stats}>
+          <Stat label="Annonces" value={s.listings?.length || 0} />
+          <Stat label="Abonnés" value={s.followers} />
+          <Stat label="Ventes" value={s.completed_sales} />
+          <Stat label="Note" value={s.rating_average ? `${s.rating_average}/5` : "—"} />
+        </View>
+
+        <Text variant="h2" style={{ marginTop: spacing.xl, marginBottom: spacing.md }}>Annonces en ligne</Text>
+        {s.listings?.length ? (
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            <View style={{ flex: 1, gap: spacing.md }}>{col(0).map((l: any) => <ListingCard key={l.listing_id} item={l} />)}</View>
+            <View style={{ flex: 1, gap: spacing.md }}>{col(1).map((l: any) => <ListingCard key={l.listing_id} item={l} />)}</View>
+          </View>
+        ) : <Text variant="small" muted>Aucune annonce en ligne.</Text>}
+
+        <Text variant="h2" style={{ marginTop: spacing.xl, marginBottom: spacing.md }}>Avis vérifiés</Text>
+        {s.reviews?.length ? s.reviews.map((r: any) => (
+          <View key={r.review_id} style={styles.review}>
+            <View style={{ flexDirection: "row", gap: 2 }}>{[1, 2, 3, 4, 5].map((n) => <Icon key={n} name={n <= r.rating ? "star" : "star-outline"} size={15} color={colors.accentPrimary} />)}</View>
+            <Text variant="caption" muted>{r.buyer_name} · acheteur</Text>
+            {r.comment ? <Text variant="small">{r.comment}</Text> : null}
+          </View>
+        )) : <Text variant="small" muted>Pas encore d'avis. Seuls les acheteurs ayant conclu une vente peuvent noter.</Text>}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: any }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flex: 1, alignItems: "center", paddingVertical: spacing.md, backgroundColor: colors.surfaceSecondary, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border }}>
+      <Text variant="h3">{value}</Text>
+      <Text variant="caption" muted>{label}</Text>
+    </View>
+  );
+}
+
+const useStyles = makeStyles((colors) => ({
+  header: { alignItems: "center" },
+  avatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },
+  stats: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.lg },
+  review: { gap: 4, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceSecondary, borderWidth: 1, borderColor: colors.border, marginBottom: spacing.sm },
+}));

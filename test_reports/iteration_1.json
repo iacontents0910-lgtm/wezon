@@ -1,0 +1,56 @@
+{
+  "summary": "KWABO backend + frontend tested end-to-end. 35/36 pytest cases pass (97%). Fixed two critical ObjectId JSON-serialization bugs (POST /api/listings and POST /api/orders returned 500). Full escrow flow (order -> pay -> SELLER_NOTIFIED -> SHIPPED -> RECEIVED_CONFIRMED -> COMPLETED -> rate) verified. Chat/offers/favorites/follow/notifications/admin stats + moderation + disputes all working. Frontend web preview loads cleanly, login (afi@kwabo.bj / kwabo1234) succeeds, home shows hero + escrow steps + categories + recent listings. Only remaining failure is POST /api/upload returning 500 because external Emergent Object Storage /storage/init responds 400 from inside the backend process (works from curl manually).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/upload (and GET /api/files/{path})", "issue": "Emergent Object Storage init endpoint returns 400 Bad Request when called from the FastAPI process (works ad hoc via curl). Uploads completely blocked. Likely requires registering/configuring the kwabo app name with the storage service or including an additional header/claim. requests.exceptions.HTTPError: 400 Client Error for https://integrations.emergentagent.com/objstore/api/v1/storage/init", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/listings & POST /api/orders", "issue": "FIXED by testing agent: both responses included MongoDB '_id' (ObjectId not JSON-serializable). Updated listing_out() and order_out() to strip '_id'."},
+      {"endpoint": "GET /api/orders/{oid}", "issue": "Precedence bug in authorization check: `user_id not in (buyer, seller) and role != 'admin'` is parsed as `A and B` not `(A) and (B)`. Currently works because `and` binds tighter than `not in`? Actually Python precedence: `not in` > `and`. So expression evaluates to `A and B` where A is bool. If user is buyer+not admin, `A=False, B=True` -> False -> no 404 (correct). If user is random non-admin, A=True, B=True -> True -> 404 (correct). If random admin, A=True, B=False -> False -> allowed (correct). So actually fine, but is subtle. Add parentheses for clarity: `if not o or (user_id not in (buyer,seller) and role != admin)`."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Image upload / Sell wizard photo upload", "issue": "Any screen that calls POST /api/upload will fail (500) because of the storage init 400 issue above.", "affected_testIDs": ["sell-wizard-upload"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "shadow* props", "issue": "Console warning: '\"shadow*\" style props are deprecated. Use \"boxShadow\". Reference: frontend StyleSheet.create() entries using shadowColor/shadowOffset/shadowOpacity/shadowRadius"}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/conftest.py",
+    "/app/backend/tests/test_kwabo_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Investigate Emergent Object Storage init 400 — manual curl POST to /objstore/api/v1/storage/init with the same emergent_key returns 200 and a storage_key, but the backend's requests.post inside startup / lazy init consistently gets 400. Try (a) printing resp.text to see error body, (b) passing additional headers (X-Emergent-Key, authorization), (c) using the registration endpoint before init, (d) using web_search for 'Emergent Object Storage init 400'. Until fixed, all image uploads will fail.",
+    "Replace deprecated React Native 'shadow*' style props with 'boxShadow' in StyleSheet to silence the console warning on web.",
+    "Optionally add parentheses in server.py get_order() auth check for readability.",
+    "Keep newly added guard against MongoDB _id in listing_out/order_out (already applied)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 996 lines — consider splitting into routers (auth.py, listings.py, orders.py, admin.py).",
+    "insert_one(doc) mutates `doc` with '_id'. Several routes return the mutated dict. Defensive '_id' filtering is now added in listing_out/order_out but similar risk exists in push_message and make_offer responses which currently do {k:v for k,v if k != '_id'} manually. Centralize via a serializer helper.",
+    "No rate limiting on /auth/login or /auth/phone/request — easy brute force / spam vector.",
+    "No pagination on /listings or /conversations — hard cap of 500 may miss results later.",
+    "listing_out does an N+1 query to users for every row — should batch.",
+    "Password min length 6 is weak (consider 8+).",
+    "JWT secret is read from env, token exp is 30 days — acceptable but no refresh/rotation.",
+    "The subcategory field is required by Pydantic but seed data sometimes uses empty string — ok with default '' because it's an attribute of ListingIn.",
+    "/api/listings filter 'category' uses $or across category/subcategory — reasonable but no index on category/city/condition — add compound indexes.",
+    "store.put_object raises bare HTTPError without wrapping into HTTPException 502 — client gets 500 instead of a clear 'service upstream unavailable'."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (fixed ObjectId leaks in listing_out and order_out)",
+    "/app/backend/tests/conftest.py (new)",
+    "/app/backend/tests/test_kwabo_api.py (new, 36 tests)"
+  ],
+  "success_rate": {"backend": "97% (35/36 passed; 1 upload failure due to external storage 400)", "frontend": "Smoke-tested: login + home + hero + categories + recent listings rendering correctly on 390x844 mobile viewport"},
+  "seed_data_creation": "Tests create a fresh 'test_chat_<hex>@kwabo.bj' buyer per module run and a transient listing (brand=TEST). Reset seed listings' sold flag via mongo one-shot script after running escrow tests. No persistent dangling data after cleanup command executed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend route list verified. Key fixtures in /app/backend/tests/conftest.py (admin_auth, afi_auth, koffi_auth). Run with EXPO_PUBLIC_BACKEND_URL=<frontend/.env value> python -m pytest backend/tests/ -v. Note: escrow tests sell seeded listings; run `db.listings.update_many({seller_id:/^seed_/},{\\$set:{sold:false}})` to replenish between runs. Upload test will keep failing until storage integration is fixed. Frontend web preview URL = EXPO_PUBLIC_BACKEND_URL in frontend/.env.",
+  "rca_of_issue": "Upload 500 RCA: FastAPI /api/upload -> storage.put_object -> init_storage POSTs to https://integrations.emergentagent.com/objstore/api/v1/storage/init with body {emergent_key: ...}. The service returns 400 Bad Request for this specific call pattern inside the server. Manual curl with identical body returns 200. The 400 body is not logged (resp.raise_for_status drops it). Possible causes: (1) the service rejects repeat init calls after an init already succeeded elsewhere; (2) missing header such as Content-Type or X-App-Name; (3) network egress differences. Mitigation: capture resp.text before raise_for_status, retry on 400 after a short delay, or cache the storage_key in Mongo so re-init on every call isn't required. Fixes required by main agent."
+}

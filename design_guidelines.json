@@ -1,0 +1,230 @@
+{
+  "app_name": "KWABO",
+  "personality": "2 Material You / Expressive (Warm & Trustworthy Fusion)",
+  "personality_one_liner": "A deeply warm, secure, and locally resonant marketplace where expressive terracotta and teal build immediate trust through robust escrow indicators and premium editorial layouts.",
+  "color": {
+    "light": {
+      "surface": "#FAF7F2",
+      "onSurface": "#17191E",
+      "surfaceSecondary": "#FFFFFF",
+      "onSurfaceSecondary": "#353943",
+      "surfaceTertiary": "#F3EEE5",
+      "onSurfaceTertiary": "#5C626E",
+      "surfaceInverse": "#111315",
+      "onSurfaceInverse": "#FAF7F2",
+      "brand": "#0A3D38",
+      "onBrand": "#FFFFFF",
+      "brandPrimary": "#0A3D38",
+      "onBrandPrimary": "#FFFFFF",
+      "brandSecondary": "#0A564D",
+      "onBrandSecondary": "#FFFFFF",
+      "brandTertiary": "#E3F2EF",
+      "onBrandTertiary": "#0A3D38",
+      "accentPrimary": "#D2603A",
+      "onAccentPrimary": "#FFFFFF",
+      "accentSecondary": "#B94F2C",
+      "border": "#E7E2D9",
+      "borderStrong": "#0F6B60",
+      "muted": "#5C626E",
+      "success": "#0A564D",
+      "onSuccess": "#FFFFFF",
+      "warning": "#D2603A",
+      "onWarning": "#FFFFFF",
+      "error": "#B94F2C",
+      "onError": "#FFFFFF",
+      "info": "#0F6B60",
+      "onInfo": "#FFFFFF"
+    },
+    "dark": {
+      "surface": "#111315",
+      "onSurface": "#E3F2EF",
+      "surfaceSecondary": "#1B1E21",
+      "onSurfaceSecondary": "#E7E2D9",
+      "surfaceTertiary": "#25282B",
+      "onSurfaceTertiary": "#A8ADB8",
+      "surfaceInverse": "#FAF7F2",
+      "onSurfaceInverse": "#111315",
+      "brand": "#E3F2EF",
+      "onBrand": "#0A3D38",
+      "brandPrimary": "#E3F2EF",
+      "onBrandPrimary": "#0A3D38",
+      "brandSecondary": "#0F6B60",
+      "onBrandSecondary": "#FFFFFF",
+      "brandTertiary": "#0A3D38",
+      "onBrandTertiary": "#E3F2EF",
+      "accentPrimary": "#D2603A",
+      "onAccentPrimary": "#FFFFFF",
+      "accentSecondary": "#B94F2C",
+      "border": "#353943",
+      "borderStrong": "#5C626E",
+      "muted": "#A8ADB8",
+      "success": "#0F6B60",
+      "onSuccess": "#FFFFFF",
+      "warning": "#D2603A",
+      "onWarning": "#FFFFFF",
+      "error": "#E57373",
+      "onError": "#111315",
+      "info": "#0A564D",
+      "onInfo": "#FFFFFF"
+    }
+  },
+  "typography": {
+    "displayFontFamily": "Bricolage Grotesque",
+    "textFontFamily": "Inter",
+    "scale": {
+      "sm": 12,
+      "base": 14,
+      "lg": 16,
+      "xl": 20,
+      "2xl": 24
+    }
+  },
+  "spacing": {
+    "rule": "Generous vertical breathing room for content separation; intentional padding avoiding cramped cards. Elements should breathe natively on an 8pt grid.",
+    "xs": 4,
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "3xl": 48
+  },
+  "radius_tokens": {
+    "sm": 8,
+    "md": 12,
+    "lg": 20,
+    "pill": 999
+  },
+  "shadow_tier": 1,
+  "navigation": "bottom_tabs",
+  "icon_set": "Phosphor",
+  "glassmorphism": {
+    "enabled": true,
+    "do's": [
+      "Use glass on the bottom tab bar (when content scrolls behind)",
+      "Sticky primary CTAs and header backgrounds over scrolling content",
+      "Featured/Hero cards over photo backgrounds to maintain readability"
+    ],
+    "dont's": [
+      "No glass on form inputs or dense lists",
+      "Avoid glass stacking (only up to 2 blur surfaces per screen)"
+    ]
+  },
+  "platform_libraries": {
+    "glass": {
+      "ios": "expo-glass-effect",
+      "android": "expo-blur",
+      "low_end_android_fallback": "solid surfaceSecondary"
+    },
+    "image": "expo-image",
+    "blur": "expo-blur",
+    "bottom_sheet": "@gorhom/bottom-sheet",
+    "animation": "react-native-reanimated",
+    "gesture": "react-native-gesture-handler"
+  },
+  "screens": [
+    {
+      "name": "Home",
+      "purpose": "A welcoming gateway showing KWABO's core escrow promise alongside curated listings.",
+      "states": {
+        "loading": "Skeleton loaders matching the 2-column Pinterest grid rhythm.",
+        "empty": "N/A - Fetches default recommendations",
+        "error": "Warm alert banner under header: 'Impossible de charger les annonces' + Retry button."
+      },
+      "layout": "Sticky glass top header (Search/Logo). A prominent Hero Escrow Explainer card at the top (Gradient or Photo background with glass overlay). Below, a horizontal scrolling category chips row (using brandTertiary for active). The main content is a 2-column masonry or grid layout of listing cards, Pinterest-style, with images maintaining aspect ratio, title, price, and condition tag."
+    },
+    {
+      "name": "Search & Filters",
+      "purpose": "Find items quickly with categorized and detailed filters including seller verification.",
+      "states": {
+        "loading": "Spinner centered on search execution.",
+        "empty": "Illustration of an empty box with 'Aucune annonce trouvée' and 'Réinitialiser les filtres' CTA.",
+        "error": "Standard retry state."
+      },
+      "layout": "Sticky search bar at top. Filter options shown as a horizontal chip row beneath the search. A floating 'Filtres' FAB (glass over accentPrimary). Filter sheet uses a bottom-sheet with 20px radius, exposing toggles for condition, verified sellers, and Mobile Money acceptance."
+    },
+    {
+      "name": "Listing Detail",
+      "purpose": "High-trust conversion screen with clear details, escrow safety markers, and a sticky negotiation/buy action.",
+      "states": {
+        "loading": "Full-screen skeleton of image block and text lines.",
+        "empty": "N/A",
+        "error": "Toast or inline alert if fetching details fails."
+      },
+      "layout": "Edge-to-edge image carousel at top, followed by a 'surfaceSecondary' sheet overlapping the image (radius lg). Title, price, and condition badge at the top of the sheet. Crucially, a 'Seller Trust Card' (verified badge, response rate). A dedicated 'Secure Payment' banner explaining escrow. Sticky bottom container with 'Acheter' (primary) and 'Faire une offre' (secondary)."
+    },
+    {
+      "name": "Inbox & Chat",
+      "purpose": "Secure negotiation space with real-time offer components and system safety warnings.",
+      "states": {
+        "loading": "Chat skeletons.",
+        "empty": "Illustration of two people shaking hands, 'Aucun message pour le moment'.",
+        "error": "Inline error for failed message sends."
+      },
+      "layout": "List view of conversations. Inside chat: Standard message bubbles. Unique 'Offer Bubble' component (surfaceTertiary background, clear price, Accept/Decline actions). System warning messages in inline info banners (info token) warning against off-platform payments."
+    },
+    {
+      "name": "Secure Checkout & Tracking",
+      "purpose": "Transparent payment breakdown and a visual escrow timeline mapping the funds' journey.",
+      "states": {
+        "loading": "Spinner during payment initialization.",
+        "empty": "N/A",
+        "error": "Red banner for payment failure with clear Mobile Money error message."
+      },
+      "layout": "Checkout: Summary of item, choice of delivery, and Mobile Money selector (MTN/Moov). Sticky 'Payer' CTA. Order Tracking: A vertical timeline component displaying the escrow states (Paid -> Funds Held -> Shipped -> Received -> Funds Released). Active states highlighted in brandPrimary, pending in muted."
+    },
+    {
+      "name": "Sell Wizard",
+      "purpose": "A frictionless, multi-step flow for posting a listing with high-quality photos.",
+      "states": {
+        "loading": "Uploading photos spinner.",
+        "empty": "N/A",
+        "error": "Validation errors directly on inputs in error state (border: error)."
+      },
+      "layout": "Full-screen modal approach. Top progress bar. 1-column layout for form inputs. Sticky 'Suivant' CTA at bottom."
+    },
+    {
+      "name": "My Account",
+      "purpose": "Hub for user reputation, escrow balances, and account settings.",
+      "states": {
+        "loading": "Skeleton profile stats.",
+        "empty": "N/A",
+        "error": "Retry fetch."
+      },
+      "layout": "Top section is a 'Trust Meter' visual showing verification levels. Grid of quick stats (Listings, Purchases, Favorites). List of setting rows with tinted icon containers (brandTertiary rounded square + brandPrimary icon)."
+    }
+  ],
+  "images": {
+    "hero_market": {
+      "url": "https://images.unsplash.com/photo-1734255026082-82fdc81991f0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwxfHxhZnJpY2FuJTIwbG9jYWwlMjBtYXJrZXR8ZW58MHx8fHwxNzkxMjk1MTU1fDA&ixlib=rb-4.1.0&q=85",
+      "dark": "https://images.unsplash.com/photo-1734255026082-82fdc81991f0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxODh8MHwxfHNlYXJjaHwxfHxhZnJpY2FuJTIwbG9jYWwlMjBtYXJrZXR8ZW58MHx8fHwxNzkxMjk1MTU1fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "African local market scene for hero background"
+    },
+    "trust_handshake": {
+      "url": "https://images.unsplash.com/photo-1672380135241-c024f7fbfa13?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwxfHxoYW5kc2hha2UlMjB0cnVzdHxlbnwwfHx8fDE3OTEyOTUxNTV8MA&ixlib=rb-4.1.0&q=85",
+      "dark": "https://images.unsplash.com/photo-1672380135241-c024f7fbfa13?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDZ8MHwxfHNlYXJjaHwxfHxoYW5kc2hha2UlMjB0cnVzdHxlbnwwfHx8fDE3OTEyOTUxNTV8MA&ixlib=rb-4.1.0&q=85",
+      "alt": "Handshake representing trusted deals"
+    },
+    "empty_box": {
+      "url": "https://images.unsplash.com/photo-1704310546522-59f10c7ec294?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NjV8MHwxfHNlYXJjaHwxfHxlbXB0eSUyMGJveCUyMG1pbmltYWx8ZW58MHx8fHwxNzkxMjk1MTU1fDA&ixlib=rb-4.1.0&q=85",
+      "dark": "https://images.unsplash.com/photo-1704310546522-59f10c7ec294?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjY2NjV8MHwxfHNlYXJjaHwxfHxlbXB0eSUyMGJveCUyMG1pbmltYWx8ZW58MHx8fHwxNzkxMjk1MTU1fDA&ixlib=rb-4.1.0&q=85",
+      "alt": "Minimal empty box for no results states"
+    }
+  },
+  "haptics": {
+    "tab_press": "light",
+    "primary_button_press": "medium",
+    "send_offer": "success",
+    "payment_success": "success",
+    "filter_toggle": "selection"
+  },
+  "instructions_to_main_agent": [
+    "Apply 'Bricolage Grotesque' exclusively for headings and primary metrics/prices, keeping 'Inter' for body, metadata, and chat bubbles.",
+    "Implement the full dual-mode theme based on the color block provided, mapping all standard surfaces and specialized tokens (success, warning, info) exactly.",
+    "For the Escrow Timeline in the Tracking screen, use active `brandPrimary` circles for completed steps, a pulsing `warning` (Terracotta) for 'Funds Held' (action required by buyer), and `muted` for future states.",
+    "Ensure the sticky CTAs on Listing Details ('Acheter' / 'Faire une offre') and Checkout are placed outside any scrolling ScrollView to remain accessible at all times.",
+    "Feature rows in the 'My Account' screen MUST use tinted icon containers (a `brandTertiary` rounded square with the icon inside) rather than bare icons.",
+    "Whenever placing text over the 'hero_market' image or listing photos, use a gradient scrim (top to bottom, transparent to ≥70% `surfaceInverse`) to guarantee contrast.",
+    "Follow the Mobile Money Escrow logic strictly in the UI - refer to it as 'Paiement Sécurisé KWABO' and show visual trust markers on the Product Details page."
+  ]
+}

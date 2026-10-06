@@ -1,0 +1,149 @@
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { Platform } from "react-native";
+import * as WebBrowser from "expo-web-browser";
+import * as Linking from "expo-linking";
+import { api, saveToken, clearToken, loadToken } from "@/src/api";
+
+WebBrowser.maybeCompleteAuthSession();
+
+export type User = {
+  user_id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  avatar?: string | null;
+  role: string;
+  phone_verified: boolean;
+  profile_complete: boolean;
+  identity_verified: boolean;
+  rating_average?: number | null;
+  rating_count: number;
+  completed_sales: number;
+  followers: number;
+  since?: string;
+  trust_level: number;
+  trust_label: string;
+  badges: string[];
+  limits: { canBuy: boolean; canChat: boolean; maxActiveListings: number };
+};
+
+type AuthState = {
+  user: User | null;
+  loading: boolean;
+  signInEmail: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string) => Promise<void>;
+  requestPhone: (phone: string) => Promise<string | undefined>;
+  verifyPhone: (phone: string, code: string, name?: string) => Promise<void>;
+  signInGoogle: () => Promise<void>;
+  signOut: () => Promise<void>;
+  refresh: () => Promise<void>;
+  setUser: (u: User) => void;
+};
+
+const Ctx = createContext<AuthState>({} as AuthState);
+export const useAuth = () => useContext(Ctx);
+
+const sentSessions = new Set<string>();
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUserState] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    const t = await loadToken();
+    if (!t) {
+      setUserState(null);
+      return;
+    }
+    try {
+      const r = await api.get<{ user: User }>("/auth/me");
+      setUserState(r.user);
+    } catch {
+      await clearToken();
+      setUserState(null);
+    }
+  }, []);
+
+  const exchange = useCallback(async (sessionId: string) => {
+    if (sentSessions.has(sessionId)) return;
+    sentSessions.add(sessionId);
+    const r = await api.post<{ token: string; user: User }>("/auth/session", { session_id: sessionId });
+    await saveToken(r.token);
+    setUserState(r.user);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      await refresh();
+      setLoading(false);
+    })();
+  }, [refresh]);
+
+  const signInEmail = async (email: string, password: string) => {
+    const r = await api.post<{ token: string; user: User }>("/auth/login", { email, password });
+    await saveToken(r.token);
+    setUserState(r.user);
+  };
+  const signUp = async (email: string, password: string, name: string) => {
+    const r = await api.post<{ token: string; user: User }>("/auth/register", { email, password, name });
+    await saveToken(r.token);
+    setUserState(r.user);
+  };
+  const requestPhone = async (phone: string) => {
+    const r = await api.post<{ dev_code?: string }>("/auth/phone/request", { phone });
+    return r.dev_code;
+  };
+  const verifyPhone = async (phone: string, code: string, name?: string) => {
+    const r = await api.post<{ token: string; user: User }>("/auth/phone/verify", { phone, code, name });
+    await saveToken(r.token);
+    setUserState(r.user);
+  };
+
+  const signInGoogle = async () => {
+    const redirectUrl = Platform.OS === "web" ? window.location.origin + "/" : Linking.createURL("");
+    const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+    if (Platform.OS === "web") {
+      window.location.href = authUrl;
+      return;
+    }
+    let captured: string | null = null;
+    const sub = Linking.addEventListener("url", (e) => {
+      captured = e.url;
+    });
+    try {
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
+      let url: string | null = (result as any)?.url || captured || (await Linking.getInitialURL());
+      if (url) {
+        const m = url.match(/[?#&]session_id=([^&#]+)/);
+        if (m) await exchange(decodeURIComponent(m[1]));
+      }
+    } finally {
+      sub.remove();
+    }
+  };
+
+  const signOut = async () => {
+    await clearToken();
+    setUserState(null);
+  };
+
+  return (
+    <Ctx.Provider
+      value={{
+        user,
+        loading,
+        signInEmail,
+        signUp,
+        requestPhone,
+        verifyPhone,
+        signInGoogle,
+        signOut,
+        refresh,
+        setUser: setUserState,
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}

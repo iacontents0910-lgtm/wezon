@@ -1,0 +1,1284 @@
+import os
+import uuid
+import logging
+import jwt
+import bcrypt
+import random
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+from typing import Optional, List
+
+import httpx
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, Header, UploadFile, File, Query, Request
+from fastapi.responses import Response
+from starlette.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field, EmailStr
+from dotenv import load_dotenv
+
+import domain
+import seed as seed_mod
+import storage as store
+
+ROOT_DIR = Path(__file__).parent
+load_dotenv(ROOT_DIR / ".env")
+
+mongo_url = os.environ["MONGO_URL"]
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ["DB_NAME"]]
+
+JWT_SECRET = os.environ["JWT_SECRET"]
+JWT_ALG = "HS256"
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("kwabo")
+
+app = FastAPI()
+api = APIRouter(prefix="/api")
+
+NO_ID = {"_id": 0}
+
+
+# ----------------------------------------------------------- helpers
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode(), hashed.encode())
+    except Exception:
+        return False
+
+
+def make_token(user_id: str) -> str:
+    payload = {"user_id": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=30)}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def trust_facts(user: dict) -> dict:
+    return {
+        "phoneVerified": user.get("phone_verified", False),
+        "profileComplete": user.get("profile_complete", False),
+        "identityVerified": user.get("identity_verified", False),
+        "completedSales": user.get("completed_sales", 0),
+        "disputesLost": user.get("disputes_lost", 0),
+        "ratingAverage": user.get("rating_average"),
+        "ratingCount": user.get("rating_count", 0),
+        "medianResponseMinutes": user.get("median_response_minutes"),
+    }
+
+
+def public_user(user: dict) -> dict:
+    if not user:
+        return None
+    f = trust_facts(user)
+    lvl = domain.trust_level(f)
+    return {
+        "user_id": user["user_id"],
+        "name": user.get("name") or "Utilisateur",
+        "email": user.get("email"),
+        "phone": user.get("phone"),
+        "city": user.get("city"),
+        "avatar": user.get("avatar"),
+        "role": user.get("role", "user"),
+        "phone_verified": user.get("phone_verified", False),
+        "profile_complete": user.get("profile_complete", False),
+        "identity_verified": user.get("identity_verified", False),
+        "rating_average": user.get("rating_average"),
+        "rating_count": user.get("rating_count", 0),
+        "completed_sales": user.get("completed_sales", 0),
+        "followers": user.get("followers", 0),
+        "since": user.get("since"),
+        "trust_level": lvl,
+        "trust_label": domain.TRUST_LABELS[lvl],
+        "badges": domain.compute_badges(f),
+        "limits": domain.LIMITS_BY_LEVEL[lvl],
+    }
+
+
+async def get_user(authorization: Optional[str] = Header(None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Non authentifié")
+    token = authorization.split(" ", 1)[1]
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+    except Exception:
+        raise HTTPException(status_code=401, detail="Session invalide")
+    user = await db.users.find_one({"user_id": payload["user_id"], "deleted_at": None}, NO_ID)
+    if not user:
+        raise HTTPException(status_code=401, detail="Utilisateur introuvable")
+    return user
+
+
+async def optional_user(authorization: Optional[str] = Header(None)) -> Optional[dict]:
+    if not authorization:
+        return None
+    try:
+        return await get_user(authorization)
+    except HTTPException:
+        return None
+
+
+STAFF_ROLES = {"super_admin", "admin", "moderator", "finance"}
+
+
+def _has_role(user: dict, allowed: set) -> bool:
+    role = user.get("role", "user")
+    if role in ("super_admin", "admin"):
+        return True  # admins can do everything staff-related
+    return role in allowed
+
+
+async def require_admin(user: dict = Depends(get_user)) -> dict:
+    if not _has_role(user, set()):
+        raise HTTPException(status_code=403, detail="Accès réservé à l'administration")
+    return user
+
+
+async def require_staff(user: dict = Depends(get_user)) -> dict:
+    if user.get("role") not in STAFF_ROLES:
+        raise HTTPException(status_code=403, detail="Accès réservé à l'équipe KWABO")
+    return user
+
+
+async def require_super(user: dict = Depends(get_user)) -> dict:
+    if user.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Réservé au super administrateur")
+    return user
+
+
+async def require_finance(user: dict = Depends(get_user)) -> dict:
+    if not _has_role(user, {"finance"}):
+        raise HTTPException(status_code=403, detail="Accès réservé à l'équipe finance")
+    return user
+
+
+async def require_moderator(user: dict = Depends(get_user)) -> dict:
+    if not _has_role(user, {"moderator"}):
+        raise HTTPException(status_code=403, detail="Accès réservé à la modération")
+    return user
+
+
+DEFAULT_SETTINGS = {
+    "commission_bps": domain.COMMISSION_BPS,
+    "collection_bps": domain.COLLECTION_BPS,
+    "floor_bps": domain.FLOOR_BPS,
+    "max_rounds": domain.MAX_ROUNDS,
+    "min_protected": domain.MIN_PROTECTED,
+    "max_protected": domain.MAX_PROTECTED,
+    "seller_delay_hours": 72,
+    "protection_hours": 72,
+    "four_eyes_threshold": 300000,
+    "version": 1,
+}
+
+
+async def get_settings() -> dict:
+    doc = await db.settings.find_one({"_id": "platform"}, {"_id": 0})
+    if not doc:
+        await db.settings.insert_one({"_id": "platform", **DEFAULT_SETTINGS})
+        return dict(DEFAULT_SETTINGS)
+    merged = {**DEFAULT_SETTINGS, **doc}
+    return merged
+
+
+async def log_audit(actor: dict, action: str, table: str, target: str,
+                    before=None, after=None):
+    await db.audit_log.insert_one({
+        "audit_id": new_id("aud"), "actor_id": actor["user_id"],
+        "actor_name": actor.get("name"), "action": action, "table": table,
+        "target": target, "before": before, "after": after, "created_at": now_iso(),
+    })
+
+
+async def listing_out(l: dict, viewer: Optional[dict] = None) -> dict:
+    seller = await db.users.find_one({"user_id": l["seller_id"]}, NO_ID)
+    out = {k: v for k, v in l.items() if k not in ("deleted_at", "_id")}
+    out["seller"] = public_user(seller) if seller else None
+    if viewer:
+        out["is_favorite"] = l["listing_id"] in (viewer.get("favorites") or [])
+        out["is_mine"] = l["seller_id"] == viewer["user_id"]
+    else:
+        out["is_favorite"] = False
+        out["is_mine"] = False
+    return out
+
+
+async def notify(user_id: str, title: str, body: str, link: Optional[str] = None):
+    await db.notifications.insert_one({
+        "notif_id": new_id("ntf"), "user_id": user_id, "title": title, "body": body,
+        "link": link, "read": False, "created_at": now_iso(),
+    })
+
+
+# ----------------------------------------------------------- models
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=6)
+    name: str
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class PhoneRequestIn(BaseModel):
+    phone: str
+
+
+class PhoneVerifyIn(BaseModel):
+    phone: str
+    code: str
+    name: Optional[str] = None
+
+
+class SessionIn(BaseModel):
+    session_id: str
+
+
+class ProfileIn(BaseModel):
+    name: Optional[str] = None
+    city: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class ListingIn(BaseModel):
+    title: str
+    category: str
+    subcategory: str
+    brand: str = ""
+    model: str = ""
+    price: int
+    original_price: Optional[int] = None
+    city: str
+    hood: str = ""
+    condition: str
+    grade: Optional[str] = None
+    note: str = ""
+    description: str
+    delivery_modes: List[str]
+    delivery_fee: int = 0
+    attributes: dict = {}
+    photos: List[str] = []
+    quantity: int = 1
+
+
+class MessageIn(BaseModel):
+    text: str
+
+
+class OfferIn(BaseModel):
+    amount: int
+
+
+class OfferRespondIn(BaseModel):
+    action: str  # accept | reject | counter
+    amount: Optional[int] = None
+
+
+class OrderIn(BaseModel):
+    listing_id: str
+    delivery_mode: str  # hand | local
+    payment_method: str  # mtn | moov
+    offer_amount: Optional[int] = None
+
+
+class TransitionIn(BaseModel):
+    to: str
+
+
+class DisputeIn(BaseModel):
+    reason: str
+
+
+class RateIn(BaseModel):
+    rating: int
+    comment: str = ""
+
+
+class ModerateIn(BaseModel):
+    decision: str  # approve | reject
+    reason: Optional[str] = None
+
+
+class ResolveIn(BaseModel):
+    decision: str  # refund | release
+
+
+# ----------------------------------------------------------- auth routes
+@api.post("/auth/register")
+async def register(body: RegisterIn):
+    existing = await db.users.find_one({"email": body.email.lower()})
+    if existing:
+        raise HTTPException(status_code=400, detail="Un compte existe déjà avec cet e-mail.")
+    uid = new_id("usr")
+    user = {
+        "user_id": uid, "email": body.email.lower(), "name": body.name,
+        "phone": None, "city": None, "avatar": None,
+        "password_hash": hash_password(body.password), "role": "user", "auth_provider": "email",
+        "phone_verified": False, "profile_complete": False, "identity_verified": False,
+        "completed_sales": 0, "disputes_lost": 0, "rating_average": None, "rating_count": 0,
+        "median_response_minutes": None, "followers": 0, "since": "2026", "favorites": [], "follows": [],
+        "created_at": now_iso(), "deleted_at": None,
+    }
+    await db.users.insert_one(user)
+    return {"token": make_token(uid), "user": public_user(user)}
+
+
+@api.post("/auth/login")
+async def login(body: LoginIn):
+    user = await db.users.find_one({"email": body.email.lower(), "deleted_at": None})
+    if not user or not verify_password(body.password, user.get("password_hash", "")):
+        raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect.")
+    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+
+
+@api.post("/auth/phone/request")
+async def phone_request(body: PhoneRequestIn):
+    code = f"{random.randint(0, 999999):06d}"
+    await db.phone_codes.update_one(
+        {"phone": body.phone},
+        {"$set": {"phone": body.phone, "code": code, "created_at": now_iso()}},
+        upsert=True,
+    )
+    # Demo mode: return the code directly (no SMS provider configured)
+    return {"ok": True, "dev_code": code,
+            "message": "Code de vérification envoyé (mode démo : le code est affiché)."}
+
+
+@api.post("/auth/phone/verify")
+async def phone_verify(body: PhoneVerifyIn):
+    rec = await db.phone_codes.find_one({"phone": body.phone})
+    if not rec or rec["code"] != body.code:
+        raise HTTPException(status_code=400, detail="Code incorrect.")
+    await db.phone_codes.delete_one({"phone": body.phone})
+    user = await db.users.find_one({"phone": body.phone, "deleted_at": None})
+    if not user:
+        uid = new_id("usr")
+        user = {
+            "user_id": uid, "email": None, "name": body.name or "Utilisateur",
+            "phone": body.phone, "city": None, "avatar": None,
+            "password_hash": None, "role": "user", "auth_provider": "phone",
+            "phone_verified": True, "profile_complete": False, "identity_verified": False,
+            "completed_sales": 0, "disputes_lost": 0, "rating_average": None, "rating_count": 0,
+            "median_response_minutes": None, "followers": 0, "since": "2026", "favorites": [], "follows": [],
+            "created_at": now_iso(), "deleted_at": None,
+        }
+        await db.users.insert_one(user)
+    else:
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"phone_verified": True}})
+        user["phone_verified"] = True
+    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+
+
+@api.post("/auth/session")
+async def auth_session(body: SessionIn):
+    async with httpx.AsyncClient(timeout=30) as hc:
+        r = await hc.get(
+            "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+            headers={"X-Session-ID": body.session_id},
+        )
+    if r.status_code != 200:
+        raise HTTPException(status_code=401, detail="Session Google invalide.")
+    data = r.json()
+    email = (data.get("email") or "").lower()
+    user = await db.users.find_one({"email": email, "deleted_at": None})
+    if not user:
+        uid = new_id("usr")
+        user = {
+            "user_id": uid, "email": email, "name": data.get("name") or "Utilisateur",
+            "phone": None, "city": None, "avatar": data.get("picture"),
+            "password_hash": None, "role": "user", "auth_provider": "google",
+            "phone_verified": False, "profile_complete": False, "identity_verified": False,
+            "completed_sales": 0, "disputes_lost": 0, "rating_average": None, "rating_count": 0,
+            "median_response_minutes": None, "followers": 0, "since": "2026", "favorites": [], "follows": [],
+            "created_at": now_iso(), "deleted_at": None,
+        }
+        await db.users.insert_one(user)
+    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+
+
+@api.get("/auth/me")
+async def me(user: dict = Depends(get_user)):
+    return {"user": public_user(user)}
+
+
+@api.patch("/me")
+async def update_me(body: ProfileIn, user: dict = Depends(get_user)):
+    upd = {k: v for k, v in body.dict().items() if v is not None}
+    merged = {**user, **upd}
+    complete = bool(merged.get("name") and merged.get("city"))
+    upd["profile_complete"] = complete
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": upd})
+    fresh = await db.users.find_one({"user_id": user["user_id"]}, NO_ID)
+    return {"user": public_user(fresh)}
+
+
+@api.post("/me/kyc")
+async def kyc(user: dict = Depends(get_user)):
+    await db.users.update_one({"user_id": user["user_id"]},
+                              {"$set": {"identity_verified": True, "profile_complete": True}})
+    fresh = await db.users.find_one({"user_id": user["user_id"]}, NO_ID)
+    return {"user": public_user(fresh)}
+
+
+# ----------------------------------------------------------- meta
+@api.get("/meta")
+async def meta():
+    cities = await db.cities.find({}, NO_ID).to_list(100)
+    cats = await db.categories.find({}, NO_ID).to_list(100)
+    attrs_doc = await db.attributes.find_one({}, NO_ID)
+    s = await get_settings()
+    return {
+        "cities": [c["name"] for c in cities],
+        "categories": cats,
+        "attributes": attrs_doc["map"] if attrs_doc else {},
+        "settings": {"commissionBps": s["commission_bps"], "floorBps": s["floor_bps"],
+                     "maxRounds": s["max_rounds"], "minProtected": s["min_protected"]},
+    }
+
+
+@api.get("/price")
+async def price(item: int, delivery: int = 0, quantity: int = 1):
+    s = await get_settings()
+    return domain.compute_price(item, quantity, delivery, s["commission_bps"], s["collection_bps"])
+
+
+# ----------------------------------------------------------- listings
+@api.get("/listings")
+async def list_listings(
+    q: str = "", category: str = "", city: str = "", condition: str = "",
+    verified: bool = False, min: int = 0, max: int = 0, sort: str = "recentes",
+    viewer: Optional[dict] = Depends(optional_user),
+):
+    query = {"status": "approved", "deleted_at": None, "sold": False}
+    if category:
+        query["$or"] = [{"category": category}, {"subcategory": category}]
+    if city:
+        query["city"] = city
+    if condition:
+        query["condition"] = condition
+    if min:
+        query["price"] = {**query.get("price", {}), "$gte": min}
+    if max:
+        query["price"] = {**query.get("price", {}), "$lte": max}
+    rows = await db.listings.find(query, NO_ID).to_list(500)
+
+    if q:
+        words = [w for w in "".join(ch if ch.isalnum() else " " for ch in q.lower()).split() if len(w) > 1]
+        def match(l):
+            hay = " ".join([l.get("title", ""), l.get("brand", ""), l.get("model", ""), l.get("description", "")]).lower()
+            return all(w in hay for w in words)
+        rows = [l for l in rows if match(l)]
+
+    if verified:
+        ids = {l["seller_id"] for l in rows}
+        sellers = await db.users.find({"user_id": {"$in": list(ids)}}, NO_ID).to_list(500)
+        vmap = {s["user_id"]: s.get("identity_verified") for s in sellers}
+        rows = [l for l in rows if vmap.get(l["seller_id"])]
+
+    if sort == "prix_asc":
+        rows.sort(key=lambda l: l["price"])
+    elif sort == "prix_desc":
+        rows.sort(key=lambda l: -l["price"])
+    else:
+        rows.sort(key=lambda l: l.get("created_at", ""), reverse=True)
+
+    return [await listing_out(l, viewer) for l in rows]
+
+
+@api.get("/listings/{listing_id}")
+async def get_listing(listing_id: str, viewer: Optional[dict] = Depends(optional_user)):
+    l = await db.listings.find_one({"listing_id": listing_id, "deleted_at": None}, NO_ID)
+    if not l:
+        raise HTTPException(status_code=404, detail="Annonce introuvable")
+    await db.listings.update_one({"listing_id": listing_id}, {"$inc": {"views": 1}})
+    l["views"] = l.get("views", 0) + 1
+    out = await listing_out(l, viewer)
+    similar = await db.listings.find(
+        {"category": l["category"], "listing_id": {"$ne": listing_id}, "status": "approved",
+         "deleted_at": None, "sold": False}, NO_ID).to_list(4)
+    out["similar"] = [await listing_out(s, viewer) for s in similar]
+    return out
+
+
+@api.post("/listings")
+async def create_listing(body: ListingIn, user: dict = Depends(get_user)):
+    f = trust_facts(user)
+    lvl = domain.trust_level(f)
+    limit = domain.LIMITS_BY_LEVEL[lvl]["maxActiveListings"]
+    active = await db.listings.count_documents(
+        {"seller_id": user["user_id"], "status": {"$in": ["approved", "pending"]}, "deleted_at": None})
+    if active >= limit:
+        raise HTTPException(status_code=403,
+                            detail=f"Votre niveau de confiance autorise {limit} annonce(s). Vérifiez votre identité pour publier plus.")
+    lid = new_id("lst")
+    doc = {
+        "listing_id": lid, "seller_id": user["user_id"], **body.dict(),
+        "status": "pending", "views": 0, "favs": 0, "sold": False,
+        "created_at": now_iso(), "deleted_at": None,
+    }
+    await db.listings.insert_one(doc)
+    await notify(user["user_id"], "Annonce en modération",
+                 f"« {body.title} » sera visible après validation.", f"/mes-annonces")
+    return await listing_out(doc, user)
+
+
+@api.get("/me/listings")
+async def my_listings(user: dict = Depends(get_user)):
+    rows = await db.listings.find({"seller_id": user["user_id"], "deleted_at": None}, NO_ID).to_list(500)
+    rows.sort(key=lambda l: l.get("created_at", ""), reverse=True)
+    return [await listing_out(l, user) for l in rows]
+
+
+@api.get("/sellers/{seller_id}")
+async def get_seller(seller_id: str, viewer: Optional[dict] = Depends(optional_user)):
+    seller = await db.users.find_one({"user_id": seller_id, "deleted_at": None}, NO_ID)
+    if not seller:
+        raise HTTPException(status_code=404, detail="Vendeur introuvable")
+    rows = await db.listings.find(
+        {"seller_id": seller_id, "status": "approved", "deleted_at": None, "sold": False}, NO_ID).to_list(100)
+    reviews = await db.reviews.find({"seller_id": seller_id}, NO_ID).to_list(50)
+    out = public_user(seller)
+    out["is_following"] = seller_id in (viewer.get("follows") or []) if viewer else False
+    out["listings"] = [await listing_out(l, viewer) for l in rows]
+    out["reviews"] = reviews
+    return out
+
+
+# ----------------------------------------------------------- favorites & follows
+@api.get("/me/favorites")
+async def my_favorites(user: dict = Depends(get_user)):
+    ids = user.get("favorites") or []
+    rows = await db.listings.find({"listing_id": {"$in": ids}, "deleted_at": None}, NO_ID).to_list(200)
+    return [await listing_out(l, user) for l in rows]
+
+
+@api.post("/listings/{listing_id}/favorite")
+async def toggle_favorite(listing_id: str, user: dict = Depends(get_user)):
+    favs = user.get("favorites") or []
+    if listing_id in favs:
+        favs.remove(listing_id)
+        active = False
+    else:
+        favs.append(listing_id)
+        active = True
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"favorites": favs}})
+    return {"is_favorite": active}
+
+
+@api.post("/sellers/{seller_id}/follow")
+async def toggle_follow(seller_id: str, user: dict = Depends(get_user)):
+    follows = user.get("follows") or []
+    if seller_id in follows:
+        follows.remove(seller_id)
+        active = False
+        await db.users.update_one({"user_id": seller_id}, {"$inc": {"followers": -1}})
+    else:
+        follows.append(seller_id)
+        active = True
+        await db.users.update_one({"user_id": seller_id}, {"$inc": {"followers": 1}})
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"follows": follows}})
+    return {"is_following": active}
+
+
+# ----------------------------------------------------------- conversations / chat / offers
+async def conv_out(c: dict, user: dict) -> dict:
+    listing = await db.listings.find_one({"listing_id": c["listing_id"]}, NO_ID)
+    other_id = c["seller_id"] if user["user_id"] == c["buyer_id"] else c["buyer_id"]
+    other = await db.users.find_one({"user_id": other_id}, NO_ID)
+    return {
+        "conversation_id": c["conversation_id"],
+        "listing": {"listing_id": listing["listing_id"], "title": listing["title"],
+                    "price": listing["price"], "photos": listing.get("photos", [])} if listing else None,
+        "other": public_user(other),
+        "last_message": c.get("last_message"),
+        "unread": c.get("unread", {}).get(user["user_id"], 0),
+        "is_buyer": user["user_id"] == c["buyer_id"],
+        "updated_at": c.get("updated_at"),
+    }
+
+
+@api.post("/conversations")
+async def create_conversation(body: dict, user: dict = Depends(get_user)):
+    listing_id = body["listing_id"]
+    listing = await db.listings.find_one({"listing_id": listing_id, "deleted_at": None}, NO_ID)
+    if not listing:
+        raise HTTPException(status_code=404, detail="Annonce introuvable")
+    if listing["seller_id"] == user["user_id"]:
+        raise HTTPException(status_code=400, detail="C'est votre annonce.")
+    existing = await db.conversations.find_one(
+        {"listing_id": listing_id, "buyer_id": user["user_id"]}, NO_ID)
+    if existing:
+        return await conv_out(existing, user)
+    cid = new_id("cnv")
+    doc = {
+        "conversation_id": cid, "listing_id": listing_id, "buyer_id": user["user_id"],
+        "seller_id": listing["seller_id"], "last_message": None, "unread": {},
+        "created_at": now_iso(), "updated_at": now_iso(),
+    }
+    await db.conversations.insert_one(doc)
+    return await conv_out(doc, user)
+
+
+@api.get("/conversations")
+async def list_conversations(user: dict = Depends(get_user)):
+    rows = await db.conversations.find(
+        {"$or": [{"buyer_id": user["user_id"]}, {"seller_id": user["user_id"]}]}, NO_ID).to_list(200)
+    rows.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
+    return [await conv_out(c, user) for c in rows]
+
+
+def negotiation_view(offers: list, user_id: str, is_buyer: bool) -> dict:
+    now = datetime.now(timezone.utc)
+    live = []
+    for o in offers:
+        if o["status"] == "pending" and datetime.fromisoformat(o["expires_at"]) < now:
+            o = {**o, "status": "expired"}
+        live.append(o)
+    pending = next((o for o in live if o["status"] == "pending"), None)
+    accepted = None
+    for o in reversed(live):
+        if o["status"] == "accepted" and o.get("accepted_lock_until") and datetime.fromisoformat(o["accepted_lock_until"]) > now:
+            accepted = {"amount": o["amount"], "until": o["accepted_lock_until"]}
+            break
+    pv = None
+    if pending:
+        pv = {**pending, "mine": pending["proposed_by"] == user_id,
+              "can_respond": pending["proposed_by"] != user_id}
+    return {"pending": pv, "accepted": accepted,
+            "can_start_offer": is_buyer and not pending and not accepted}
+
+
+@api.get("/conversations/{cid}")
+async def get_conversation(cid: str, user: dict = Depends(get_user)):
+    c = await db.conversations.find_one({"conversation_id": cid}, NO_ID)
+    if not c or user["user_id"] not in (c["buyer_id"], c["seller_id"]):
+        raise HTTPException(status_code=404, detail="Conversation introuvable")
+    msgs = await db.messages.find({"conversation_id": cid}, NO_ID).to_list(500)
+    msgs.sort(key=lambda m: m.get("created_at", ""))
+    offers = await db.offers.find({"conversation_id": cid}, NO_ID).to_list(100)
+    offers.sort(key=lambda o: o.get("created_at", ""))
+    listing = await db.listings.find_one({"listing_id": c["listing_id"]}, NO_ID)
+    unread = c.get("unread", {})
+    unread[user["user_id"]] = 0
+    await db.conversations.update_one({"conversation_id": cid}, {"$set": {"unread": unread}})
+    is_buyer = user["user_id"] == c["buyer_id"]
+    return {
+        "conversation": await conv_out(c, user),
+        "listing": await listing_out(listing, user) if listing else None,
+        "messages": msgs,
+        "offers": offers,
+        "negotiation": negotiation_view(offers, user["user_id"], is_buyer),
+    }
+
+
+async def push_message(cid: str, c: dict, sender: str, body_text: str, kind: str = "text", meta: dict = None):
+    other = c["seller_id"] if sender == c["buyer_id"] else c["buyer_id"]
+    unread = c.get("unread", {})
+    unread[other] = unread.get(other, 0) + 1
+    msg = {"message_id": new_id("msg"), "conversation_id": cid, "sender_id": sender,
+           "text": body_text, "kind": kind, "meta": meta or {}, "created_at": now_iso()}
+    await db.messages.insert_one({k: v for k, v in msg.items()})
+    await db.conversations.update_one(
+        {"conversation_id": cid},
+        {"$set": {"last_message": body_text, "unread": unread, "updated_at": now_iso()}})
+    return {k: v for k, v in msg.items() if k != "_id"}
+
+
+@api.post("/conversations/{cid}/messages")
+async def send_message(cid: str, body: MessageIn, user: dict = Depends(get_user)):
+    c = await db.conversations.find_one({"conversation_id": cid}, NO_ID)
+    if not c or user["user_id"] not in (c["buyer_id"], c["seller_id"]):
+        raise HTTPException(status_code=404, detail="Conversation introuvable")
+    scan = domain.scan_for_contact(body.text)
+    msg = await push_message(cid, c, user["user_id"], body.text)
+    await notify(c["seller_id"] if user["user_id"] == c["buyer_id"] else c["buyer_id"],
+                 "Nouveau message", body.text[:60], f"/chat/{cid}")
+    return {"message": msg, "warning": domain.CONTACT_WARNING if scan["flagged"] else None}
+
+
+@api.post("/conversations/{cid}/offers")
+async def make_offer(cid: str, body: OfferIn, user: dict = Depends(get_user)):
+    c = await db.conversations.find_one({"conversation_id": cid}, NO_ID)
+    if not c or user["user_id"] not in (c["buyer_id"], c["seller_id"]):
+        raise HTTPException(status_code=404, detail="Conversation introuvable")
+    listing = await db.listings.find_one({"listing_id": c["listing_id"]}, NO_ID)
+    by = "buyer" if user["user_id"] == c["buyer_id"] else "seller"
+    chain = await db.offers.find({"conversation_id": cid}, NO_ID).to_list(100)
+    chain.sort(key=lambda o: o.get("created_at", ""))
+    chain_d = [{"amount": o["amount"], "proposedBy": o["proposed_by_party"], "status": o["status"]} for o in chain]
+    s = await get_settings()
+    check = domain.validate_new_offer(listing["price"], body.amount, chain_d, by, s["floor_bps"], s["max_rounds"])
+    if not check["ok"]:
+        raise HTTPException(status_code=400, detail=check["reason"])
+    # mark previous pending as countered
+    await db.offers.update_many({"conversation_id": cid, "status": "pending"}, {"$set": {"status": "countered"}})
+    oid = new_id("ofr")
+    now = datetime.now(timezone.utc)
+    offer = {
+        "offer_id": oid, "conversation_id": cid, "listing_id": c["listing_id"],
+        "amount": body.amount, "proposed_by": user["user_id"], "proposed_by_party": by,
+        "status": "pending",
+        "expires_at": (now + timedelta(hours=domain.OFFER_TTL_HOURS)).isoformat(),
+        "accepted_lock_until": None, "created_at": now_iso(),
+    }
+    await db.offers.insert_one({k: v for k, v in offer.items()})
+    await push_message(cid, c, user["user_id"], f"Proposition : {domain.format_fcfa(body.amount)}",
+                       kind="offer", meta={"offer_id": oid, "amount": body.amount})
+    await notify(c["seller_id"] if by == "buyer" else c["buyer_id"],
+                 "Nouvelle proposition", f"{domain.format_fcfa(body.amount)} pour « {listing['title']} »", f"/chat/{cid}")
+    return {"offer_id": oid}
+
+
+@api.post("/offers/{oid}/respond")
+async def respond_offer(oid: str, body: OfferRespondIn, user: dict = Depends(get_user)):
+    offer = await db.offers.find_one({"offer_id": oid}, NO_ID)
+    if not offer:
+        raise HTTPException(status_code=404, detail="Proposition introuvable")
+    c = await db.conversations.find_one({"conversation_id": offer["conversation_id"]}, NO_ID)
+    if user["user_id"] not in (c["buyer_id"], c["seller_id"]):
+        raise HTTPException(status_code=403, detail="Non autorisé")
+    if offer["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Cette proposition a déjà reçu une réponse.")
+    if offer["proposed_by"] == user["user_id"]:
+        raise HTTPException(status_code=400, detail="Vous ne pouvez pas répondre à votre propre proposition.")
+    if body.action == "accept":
+        now = datetime.now(timezone.utc)
+        await db.offers.update_one({"offer_id": oid}, {"$set": {
+            "status": "accepted",
+            "accepted_lock_until": (now + timedelta(hours=domain.ACCEPTED_LOCK_HOURS)).isoformat()}})
+        await push_message(offer["conversation_id"], c, user["user_id"],
+                           f"Offre acceptée : {domain.format_fcfa(offer['amount'])}",
+                           kind="system", meta={"accepted": offer["amount"]})
+        await notify(offer["proposed_by"], "Offre acceptée !",
+                     f"Prix convenu : {domain.format_fcfa(offer['amount'])}", f"/chat/{offer['conversation_id']}")
+        return {"status": "accepted", "amount": offer["amount"]}
+    if body.action == "reject":
+        await db.offers.update_one({"offer_id": oid}, {"$set": {"status": "rejected"}})
+        await push_message(offer["conversation_id"], c, user["user_id"], "Proposition refusée.", kind="system")
+        return {"status": "rejected"}
+    if body.action == "counter":
+        if body.amount is None:
+            raise HTTPException(status_code=400, detail="Montant requis pour une contre-proposition.")
+        return await make_offer(offer["conversation_id"], OfferIn(amount=body.amount), user)
+    raise HTTPException(status_code=400, detail="Action inconnue")
+
+
+# ----------------------------------------------------------- orders / escrow
+async def order_out(o: dict) -> dict:
+    listing = await db.listings.find_one({"listing_id": o["listing_id"]}, NO_ID)
+    buyer = await db.users.find_one({"user_id": o["buyer_id"]}, NO_ID)
+    seller = await db.users.find_one({"user_id": o["seller_id"]}, NO_ID)
+    out = {k: v for k, v in o.items() if k != "_id"}
+    out["status_label"] = domain.STATUS_LABELS.get(o["status"], o["status"])
+    out["funds_locked"] = o["status"] in domain.FUNDS_LOCKED
+    out["listing"] = {"listing_id": listing["listing_id"], "title": listing["title"],
+                      "photos": listing.get("photos", [])} if listing else None
+    out["buyer"] = public_user(buyer)
+    out["seller"] = public_user(seller)
+    return out
+
+
+@api.post("/orders")
+async def create_order(body: OrderIn, user: dict = Depends(get_user)):
+    listing = await db.listings.find_one({"listing_id": body.listing_id, "deleted_at": None}, NO_ID)
+    if not listing:
+        raise HTTPException(status_code=404, detail="Annonce introuvable")
+    if listing.get("sold"):
+        raise HTTPException(status_code=400, detail="Cet article est déjà vendu.")
+    if listing["seller_id"] == user["user_id"]:
+        raise HTTPException(status_code=400, detail="C'est votre annonce.")
+    item_price = body.offer_amount or listing["price"]
+    delivery_fee = listing.get("delivery_fee", 0) if body.delivery_mode == "local" else 0
+    s = await get_settings()
+    breakdown = domain.compute_price(item_price, 1, delivery_fee, s["commission_bps"], s["collection_bps"])
+    oid = new_id("ord")
+    code = f"{random.randint(1000, 9999)}"
+    doc = {
+        "order_id": oid, "listing_id": body.listing_id, "buyer_id": user["user_id"],
+        "seller_id": listing["seller_id"], "item_price": item_price, "delivery_mode": body.delivery_mode,
+        "delivery_fee": delivery_fee, "payment_method": body.payment_method,
+        "breakdown": breakdown, "status": "PAYMENT_PENDING", "pickup_code": code,
+        "dispute_reason": None, "rated": False,
+        "timeline": [{"status": "PAYMENT_PENDING", "at": now_iso(), "by": "buyer"}],
+        "created_at": now_iso(), "deleted_at": None,
+    }
+    await db.orders.insert_one(doc)
+    return await order_out(doc)
+
+
+async def advance(order: dict, to: str, by: str):
+    await db.orders.update_one(
+        {"order_id": order["order_id"]},
+        {"$set": {"status": to}, "$push": {"timeline": {"status": to, "at": now_iso(), "by": by}}})
+    order["status"] = to
+
+
+async def ledger(entry_type: str, order_id: str, amount: int, account: str):
+    await db.ledger.insert_one({
+        "entry_id": new_id("led"), "type": entry_type, "order_id": order_id,
+        "amount": amount, "account": account, "created_at": now_iso(),
+    })
+
+
+async def release_funds(o: dict, by: str = "system"):
+    """Create seller payout + ledger entries when escrow funds are released."""
+    await advance(o, "FUNDS_RELEASED", by)
+    bd = o["breakdown"]
+    seller = await db.users.find_one({"user_id": o["seller_id"]}, NO_ID)
+    s = await get_settings()
+    amount = bd["sellerAmount"]
+    payout = {
+        "payout_id": new_id("pay"), "order_id": o["order_id"], "seller_id": o["seller_id"],
+        "seller_name": seller.get("name") if seller else None,
+        "amount": amount, "payment_method": o.get("payment_method"),
+        "status": "pending",  # pending -> approved -> paid
+        "needs_four_eyes": amount >= s["four_eyes_threshold"],
+        "approvals": [], "created_at": now_iso(),
+    }
+    await db.payouts.insert_one({k: v for k, v in payout.items()})
+    await ledger("commission", o["order_id"], bd["commission"], "kwabo_revenue")
+    await ledger("payout", o["order_id"], amount, "seller_payable")
+    await advance(o, "COMPLETED", by)
+    await db.users.update_one({"user_id": o["seller_id"]}, {"$inc": {"completed_sales": 1}})
+    await notify(o["seller_id"], "Vous êtes payé !",
+                 f"Fonds libérés : {domain.format_fcfa(amount)}. Versement en préparation.", f"/commande/{o['order_id']}")
+
+
+async def refund_order(o: dict, by: str = "admin"):
+    await advance(o, "REFUNDED", by)
+    bd = o["breakdown"]
+    refund_amount = bd["itemsSubtotal"] + bd["deliveryFee"]
+    await db.payouts.insert_one({
+        "payout_id": new_id("pay"), "order_id": o["order_id"], "seller_id": o["buyer_id"],
+        "seller_name": "Remboursement acheteur", "amount": refund_amount,
+        "payment_method": o.get("payment_method"), "status": "pending", "kind": "refund",
+        "needs_four_eyes": False, "approvals": [], "created_at": now_iso(),
+    })
+    await ledger("refund", o["order_id"], refund_amount, "buyer_refund")
+    await db.users.update_one({"user_id": o["seller_id"]}, {"$inc": {"disputes_lost": 1}})
+    await notify(o["buyer_id"], "Litige résolu : remboursement",
+                 f"Vous serez remboursé(e) de {domain.format_fcfa(refund_amount)}.", f"/commande/{o['order_id']}")
+
+
+@api.post("/orders/{oid}/pay")
+async def pay_order(oid: str, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o or o["buyer_id"] != user["user_id"]:
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    if o["status"] != "PAYMENT_PENDING":
+        raise HTTPException(status_code=400, detail="Paiement déjà traité.")
+    # Simulated Mobile Money: auto-advance system steps
+    await advance(o, "PAYMENT_CONFIRMED", "system")
+    await advance(o, "FUNDS_HELD", "system")
+    await advance(o, "SELLER_NOTIFIED", "system")
+    listing = await db.listings.find_one({"listing_id": o["listing_id"]}, NO_ID)
+    await db.listings.update_one({"listing_id": o["listing_id"]}, {"$set": {"sold": True}})
+    await notify(o["seller_id"], "Vous avez une vente !",
+                 f"Paiement sécurisé reçu pour « {listing['title']} ». Préparez la remise.", f"/commande/{oid}")
+    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+
+
+@api.get("/orders/{oid}")
+async def get_order(oid: str, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    is_staff = user.get("role") in STAFF_ROLES
+    if not o or (user["user_id"] not in (o["buyer_id"], o["seller_id"]) and not is_staff):
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    out = await order_out(o)
+    is_buyer = o["buyer_id"] == user["user_id"]
+    actor = "buyer" if is_buyer else ("seller" if o["seller_id"] == user["user_id"] else "admin")
+    out["my_role"] = actor
+    out["next_actions"] = domain.next_statuses(o["status"], actor)
+    return out
+
+
+@api.post("/orders/{oid}/transition")
+async def transition_order(oid: str, body: TransitionIn, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o:
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    is_buyer = o["buyer_id"] == user["user_id"]
+    is_seller = o["seller_id"] == user["user_id"]
+    actor = "buyer" if is_buyer else ("seller" if is_seller else ("admin" if user.get("role") in STAFF_ROLES else None))
+    if not actor:
+        raise HTTPException(status_code=403, detail="Non autorisé")
+    if not domain.can_transition(o["status"], body.to, actor):
+        raise HTTPException(status_code=400, detail=f"Action impossible depuis « {domain.STATUS_LABELS.get(o['status'])} ».")
+    await advance(o, body.to, actor)
+    # auto release funds after confirmation
+    if body.to == "RECEIVED_CONFIRMED":
+        await release_funds(o)
+    elif body.to == "SHIPPED":
+        await notify(o["buyer_id"], "Article en route",
+                     "Le vendeur a expédié ou remis votre article.", f"/commande/{oid}")
+    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+
+
+@api.post("/orders/{oid}/dispute/respond")
+async def dispute_respond(oid: str, body: ResolveIn, user: dict = Depends(get_user)):
+    """Seller responds to a dispute: 'refund' (accept refund) or 'release' (contest -> escalate to KWABO)."""
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o or o["seller_id"] != user["user_id"]:
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    if o["status"] != "DISPUTED":
+        raise HTTPException(status_code=400, detail="Aucun litige à traiter.")
+    if body.decision == "refund":
+        await refund_order(o, by="seller")
+        await notify(o["buyer_id"], "Remboursement accepté",
+                     "Le vendeur a accepté de vous rembourser.", f"/commande/{oid}")
+        return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+    # contest: stays DISPUTED, flagged for KWABO arbitration
+    await db.orders.update_one({"order_id": oid}, {"$set": {"seller_contested": True}})
+    await notify(o["buyer_id"], "Litige contesté",
+                 "Le vendeur conteste. L'équipe KWABO va trancher.", f"/commande/{oid}")
+    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+
+
+@api.post("/orders/{oid}/dispute")
+async def dispute_order(oid: str, body: DisputeIn, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o or o["buyer_id"] != user["user_id"]:
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    if not domain.can_transition(o["status"], "DISPUTED", "buyer"):
+        raise HTTPException(status_code=400, detail="Vous ne pouvez pas ouvrir de litige à cette étape.")
+    await db.orders.update_one({"order_id": oid}, {"$set": {"dispute_reason": body.reason}})
+    await advance(o, "DISPUTED", "buyer")
+    await notify(o["seller_id"], "Litige ouvert", "L'acheteur a signalé un problème. Les fonds restent bloqués.", f"/commande/{oid}")
+    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+
+
+@api.post("/orders/{oid}/rate")
+async def rate_order(oid: str, body: RateIn, user: dict = Depends(get_user)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o or o["buyer_id"] != user["user_id"]:
+        raise HTTPException(status_code=404, detail="Commande introuvable")
+    if o["status"] != "COMPLETED":
+        raise HTTPException(status_code=400, detail="Vous pourrez noter après la clôture de la commande.")
+    if o.get("rated"):
+        raise HTTPException(status_code=400, detail="Déjà noté.")
+    await db.reviews.insert_one({
+        "review_id": new_id("rvw"), "seller_id": o["seller_id"], "buyer_id": user["user_id"],
+        "buyer_name": user.get("name"), "order_id": oid,
+        "rating": max(1, min(5, body.rating)), "comment": body.comment, "created_at": now_iso()})
+    await db.orders.update_one({"order_id": oid}, {"$set": {"rated": True}})
+    # recompute seller rating
+    revs = await db.reviews.find({"seller_id": o["seller_id"]}, NO_ID).to_list(1000)
+    avg = round(sum(r["rating"] for r in revs) / len(revs), 1)
+    await db.users.update_one({"user_id": o["seller_id"]},
+                              {"$set": {"rating_average": avg, "rating_count": len(revs)}})
+    return {"ok": True}
+
+
+@api.get("/me/purchases")
+async def my_purchases(user: dict = Depends(get_user)):
+    rows = await db.orders.find({"buyer_id": user["user_id"], "deleted_at": None}, NO_ID).to_list(200)
+    rows.sort(key=lambda o: o.get("created_at", ""), reverse=True)
+    return [await order_out(o) for o in rows]
+
+
+@api.get("/me/sales")
+async def my_sales(user: dict = Depends(get_user)):
+    rows = await db.orders.find({"seller_id": user["user_id"], "deleted_at": None}, NO_ID).to_list(200)
+    rows.sort(key=lambda o: o.get("created_at", ""), reverse=True)
+    return [await order_out(o) for o in rows]
+
+
+# ----------------------------------------------------------- notifications
+@api.get("/notifications")
+async def get_notifications(user: dict = Depends(get_user)):
+    rows = await db.notifications.find({"user_id": user["user_id"]}, NO_ID).to_list(200)
+    rows.sort(key=lambda n: n.get("created_at", ""), reverse=True)
+    unread = sum(1 for n in rows if not n.get("read"))
+    return {"notifications": rows, "unread": unread}
+
+
+@api.post("/notifications/read")
+async def mark_read(user: dict = Depends(get_user)):
+    await db.notifications.update_many({"user_id": user["user_id"]}, {"$set": {"read": True}})
+    return {"ok": True}
+
+
+# ----------------------------------------------------------- admin
+def _since(days: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+
+
+@api.get("/admin/stats")
+async def admin_stats(period: int = 30, user: dict = Depends(require_staff)):
+    since = _since(period)
+    orders = await db.orders.find({}, NO_ID).to_list(5000)
+    po = [o for o in orders if o.get("created_at", "") >= since]
+    paid = lambda o: any(t["status"] == "PAYMENT_CONFIRMED" for t in o.get("timeline", []))
+    gmv = sum(o["item_price"] for o in po if o["status"] in ("COMPLETED", "FUNDS_RELEASED", "RECEIVED_CONFIRMED"))
+    commission = sum(o["breakdown"]["commission"] for o in po if o["status"] == "COMPLETED")
+    escrow = sum(o["breakdown"]["buyerTotal"] for o in orders if o["status"] in domain.FUNDS_LOCKED)
+    refunds = sum(1 for o in po if o["status"] == "REFUNDED")
+    disputed = sum(1 for o in po if o["status"] == "DISPUTED")
+    completed = sum(1 for o in po if o["status"] == "COMPLETED")
+    users_new = await db.users.count_documents({"created_at": {"$gte": since}, "deleted_at": None})
+    users_count = await db.users.count_documents({"deleted_at": None})
+    verified = await db.users.count_documents({"identity_verified": True, "deleted_at": None})
+    listings_count = await db.listings.count_documents({"status": "approved", "deleted_at": None})
+    pending = await db.listings.count_documents({"status": "pending", "deleted_at": None})
+    open_disputes = await db.orders.count_documents({"status": "DISPUTED"})
+    pending_payouts = await db.payouts.count_documents({"status": {"$ne": "paid"}})
+
+    # daily series (sales count + commission) over period
+    series = []
+    for d in range(min(period, 30) - 1, -1, -1):
+        day = (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y-%m-%d")
+        day_orders = [o for o in orders if o.get("created_at", "").startswith(day)]
+        series.append({"day": day[5:], "sales": len(day_orders),
+                       "gmv": sum(o["item_price"] for o in day_orders)})
+
+    # funnel
+    total_paid = sum(1 for o in po if paid(o))
+    funnel = [
+        {"label": "Commandes créées", "value": len(po)},
+        {"label": "Paiements réussis", "value": total_paid},
+        {"label": "Expédiées", "value": sum(1 for o in po if any(t["status"] == "SHIPPED" for t in o.get("timeline", [])))},
+        {"label": "Réception confirmée", "value": sum(1 for o in po if any(t["status"] == "RECEIVED_CONFIRMED" for t in o.get("timeline", [])))},
+    ]
+
+    return {
+        "period": period, "gmv": gmv, "commission": commission, "escrow": escrow,
+        "refunds": refunds, "disputed": disputed, "dispute_rate": round(disputed / max(1, len(po)) * 100, 1),
+        "users": users_count, "users_new": users_new, "verified": verified,
+        "listings": listings_count, "orders": len(po), "completed": completed,
+        "pending_moderation": pending, "open_disputes": open_disputes, "pending_payouts": pending_payouts,
+        "series": series, "funnel": funnel,
+    }
+
+
+@api.get("/admin/moderation")
+async def admin_moderation(user: dict = Depends(require_moderator)):
+    rows = await db.listings.find({"status": "pending", "deleted_at": None}, NO_ID).to_list(200)
+    rows.sort(key=lambda l: l.get("created_at", ""))
+    return [await listing_out(l) for l in rows]
+
+
+@api.post("/admin/listings/{lid}/moderate")
+async def moderate_listing(lid: str, body: ModerateIn, user: dict = Depends(require_moderator)):
+    l = await db.listings.find_one({"listing_id": lid}, NO_ID)
+    if not l:
+        raise HTTPException(status_code=404, detail="Annonce introuvable")
+    status = "approved" if body.decision == "approve" else "rejected"
+    await db.listings.update_one({"listing_id": lid},
+                                 {"$set": {"status": status, "reject_reason": body.reason}})
+    await log_audit(user, f"listing.{body.decision}", "listings", lid,
+                    {"status": l["status"]}, {"status": status})
+    await notify(l["seller_id"],
+                 "Annonce validée" if status == "approved" else "Annonce refusée",
+                 f"« {l['title']} » : {'en ligne' if status == 'approved' else (body.reason or 'non conforme')}.",
+                 f"/annonce/{lid}" if status == "approved" else "/mes-annonces")
+    return {"status": status}
+
+
+@api.get("/admin/disputes")
+async def admin_disputes(user: dict = Depends(require_admin)):
+    rows = await db.orders.find({"status": "DISPUTED"}, NO_ID).to_list(200)
+    return [await order_out(o) for o in rows]
+
+
+@api.post("/admin/orders/{oid}/resolve")
+async def resolve_dispute(oid: str, body: ResolveIn, user: dict = Depends(require_admin)):
+    o = await db.orders.find_one({"order_id": oid}, NO_ID)
+    if not o or o["status"] != "DISPUTED":
+        raise HTTPException(status_code=404, detail="Litige introuvable")
+    if body.decision == "refund":
+        await refund_order(o, by="admin")
+    else:
+        await release_funds(o, by="admin")
+        await notify(o["seller_id"], "Litige résolu en votre faveur", "Les fonds vous sont versés.", f"/commande/{oid}")
+    await log_audit(user, f"dispute.{body.decision}", "orders", oid)
+    return await order_out(await db.orders.find_one({"order_id": oid}, NO_ID))
+
+
+# ---- Finance & payouts ----
+@api.get("/admin/finance")
+async def admin_finance(user: dict = Depends(require_finance)):
+    led = await db.ledger.find({}, NO_ID).to_list(5000)
+    def tot(t):
+        return sum(e["amount"] for e in led if e["type"] == t)
+    payouts = await db.payouts.find({}, NO_ID).to_list(1000)
+    payouts.sort(key=lambda p: p.get("created_at", ""), reverse=True)
+    pending = [p for p in payouts if p["status"] != "paid"]
+    return {
+        "revenue": tot("commission"), "payouts_total": tot("payout"), "refunds_total": tot("refund"),
+        "pending_payouts": pending, "all_payouts": payouts[:50],
+        "four_eyes_threshold": (await get_settings())["four_eyes_threshold"],
+    }
+
+
+@api.post("/admin/payouts/{pid}/approve")
+async def approve_payout(pid: str, user: dict = Depends(require_finance)):
+    p = await db.payouts.find_one({"payout_id": pid}, NO_ID)
+    if not p or p["status"] == "paid":
+        raise HTTPException(status_code=404, detail="Versement introuvable")
+    approvals = p.get("approvals", [])
+    if user["user_id"] in approvals:
+        raise HTTPException(status_code=400, detail="Vous avez déjà validé ce versement.")
+    approvals.append(user["user_id"])
+    needed = 2 if p.get("needs_four_eyes") else 1
+    new_status = "paid" if len(approvals) >= needed else "approved"
+    await db.payouts.update_one({"payout_id": pid}, {"$set": {"approvals": approvals, "status": new_status}})
+    await log_audit(user, "payout.approve", "payouts", pid, {"status": p["status"]}, {"status": new_status})
+    return {"status": new_status, "approvals": len(approvals), "needed": needed}
+
+
+@api.get("/me/payouts")
+async def my_payouts(user: dict = Depends(get_user)):
+    rows = await db.payouts.find({"seller_id": user["user_id"], "kind": {"$ne": "refund"}}, NO_ID).to_list(200)
+    rows.sort(key=lambda p: p.get("created_at", ""), reverse=True)
+    return rows
+
+
+# ---- Team / roles ----
+@api.get("/admin/team")
+async def admin_team(user: dict = Depends(require_staff)):
+    rows = await db.users.find({"role": {"$in": list(STAFF_ROLES)}, "deleted_at": None}, NO_ID).to_list(100)
+    return [public_user(u) for u in rows]
+
+
+@api.post("/admin/team/assign")
+async def assign_role(body: dict, user: dict = Depends(require_super)):
+    email = (body.get("email") or "").lower()
+    role = body.get("role")
+    if role not in STAFF_ROLES and role != "user":
+        raise HTTPException(status_code=400, detail="Rôle invalide.")
+    target = await db.users.find_one({"email": email, "deleted_at": None}, NO_ID)
+    if not target:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable (par e-mail).")
+    # guarantee at least one super_admin
+    if target.get("role") == "super_admin" and role != "super_admin":
+        supers = await db.users.count_documents({"role": "super_admin", "deleted_at": None})
+        if supers <= 1:
+            raise HTTPException(status_code=400, detail="Au moins un super administrateur est requis.")
+    await db.users.update_one({"user_id": target["user_id"]}, {"$set": {"role": role}})
+    await log_audit(user, "role.assign", "users", target["user_id"], {"role": target.get("role")}, {"role": role})
+    return {"ok": True, "role": role}
+
+
+# ---- Catalogue ----
+@api.post("/admin/categories")
+async def add_category(body: dict, user: dict = Depends(require_admin)):
+    slug = body["slug"].strip().lower()
+    if await db.categories.find_one({"slug": slug}):
+        raise HTTPException(status_code=400, detail="Cette catégorie existe déjà.")
+    doc = {"slug": slug, "name": body["name"], "icon": body.get("icon", "tag-outline"), "subs": []}
+    await db.categories.insert_one(doc)
+    await log_audit(user, "category.create", "categories", slug, None, {"name": body["name"]})
+    return {"ok": True}
+
+
+@api.post("/admin/categories/{slug}/subcategory")
+async def add_subcategory(slug: str, body: dict, user: dict = Depends(require_admin)):
+    sub_slug = body["slug"].strip().lower()
+    cat = await db.categories.find_one({"slug": slug})
+    if not cat:
+        raise HTTPException(status_code=404, detail="Catégorie introuvable")
+    if any(s["slug"] == sub_slug for s in cat.get("subs", [])):
+        raise HTTPException(status_code=400, detail="Sous-catégorie déjà présente.")
+    await db.categories.update_one({"slug": slug}, {"$push": {"subs": {"slug": sub_slug, "name": body["name"]}}})
+    await log_audit(user, "subcategory.create", "categories", f"{slug}/{sub_slug}", None, {"name": body["name"]})
+    return {"ok": True}
+
+
+# ---- Audit ----
+@api.get("/admin/audit")
+async def admin_audit(table: str = "", user: dict = Depends(require_admin)):
+    q = {"table": table} if table else {}
+    rows = await db.audit_log.find(q, NO_ID).to_list(200)
+    rows.sort(key=lambda a: a.get("created_at", ""), reverse=True)
+    return rows[:100]
+
+
+# ---- Settings ----
+@api.get("/admin/settings")
+async def read_settings(user: dict = Depends(require_admin)):
+    return await get_settings()
+
+
+@api.patch("/admin/settings")
+async def update_settings(body: dict, user: dict = Depends(require_super)):
+    current = await get_settings()
+    allowed = {"commission_bps", "collection_bps", "floor_bps", "max_rounds",
+               "min_protected", "max_protected", "seller_delay_hours", "protection_hours", "four_eyes_threshold"}
+    try:
+        upd = {k: int(v) for k, v in body.items() if k in allowed}
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Les valeurs doivent être des nombres entiers.")
+    if not upd:
+        raise HTTPException(status_code=400, detail="Aucun paramètre valide.")
+    upd["version"] = current.get("version", 1) + 1
+    await db.settings.update_one({"_id": "platform"}, {"$set": upd}, upsert=True)
+    await log_audit(user, "settings.update", "settings", "platform",
+                    {k: current.get(k) for k in upd}, upd)
+    return await get_settings()
+
+
+# ----------------------------------------------------------- upload
+@api.post("/upload")
+async def upload(file: UploadFile = File(...), user: dict = Depends(get_user)):
+    data = await file.read()
+    ext = (file.filename or "img.jpg").rsplit(".", 1)[-1][:5]
+    path = f"{store.APP_NAME}/uploads/{user['user_id']}/{uuid.uuid4().hex}.{ext}"
+    await run_in_threadpool(store.put_object, path, data, file.content_type or "image/jpeg")
+    await db.uploads.insert_one({"path": path, "owner_id": user["user_id"], "created_at": now_iso()})
+    base = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "")
+    return {"path": path, "url": f"/api/files/{path}"}
+
+
+@api.get("/files/{path:path}")
+async def serve_file(path: str):
+    rec = await db.uploads.find_one({"path": path})
+    if not rec:
+        raise HTTPException(status_code=404, detail="Fichier introuvable")
+    content, ctype = await run_in_threadpool(store.get_object, path)
+    return Response(content=content, media_type=ctype)
+
+
+@api.get("/")
+async def root():
+    return {"app": "KWABO", "status": "ok"}
+
+
+app.include_router(api)
+app.add_middleware(
+    CORSMiddleware, allow_credentials=True, allow_origins=["*"],
+    allow_methods=["*"], allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("user_id", unique=True)
+    await db.users.create_index("email", sparse=True)
+    await db.listings.create_index("listing_id", unique=True)
+    await db.orders.create_index("order_id", unique=True)
+    try:
+        await seed_mod.seed_db(db, hash_password)
+    except Exception as e:
+        logger.error("seed failed: %s", e)
+    try:
+        store.init_storage()
+    except Exception as e:
+        logger.error("storage init failed: %s", e)
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    client.close()

@@ -1,0 +1,53 @@
+{
+  "summary": "PHASE 5 & 6 tested end-to-end. 24/24 new backend tests pass (test_phase5_6.py) covering roles & access control, periodic dashboard stats (7/30/90) with series + funnel, finance/payouts with four-eyes logic, seller dispute response (refund + release/contest), platform settings versioning + super_admin-only PATCH, catalogue management (categories + subcategories + duplicate 400), team roles (assign/last-super-admin guard/404 unknown email) and audit log. Full regression also passes (59/60 old tests pass; 1 pre-existing upload failure due to Emergent Object Storage 400 — unchanged from iteration_1). Fixed one stale assertion in test_kwabo_api.py that expected admin role='admin' (now super_admin). Frontend admin backoffice loads correctly on mobile viewport (390x844): dashboard period switch 7j/30j/90j works, Finance screen displays revenue/payouts/refunds/four-eyes threshold + pending payouts with 'Valider' buttons, Catalogue lists categories with 'Nouvelle catégorie', Paramètres shows version=7 after our test increments (expected — confirms audit + version bump), Audit log shows settings.update, payout.approve, role.assign, category.create, subcategory.create entries. No React Native red screen. Single pre-existing console warning about deprecated 'shadow*' style props (same as iteration_1). Seller dispute response buttons endpoint works. All /api/admin/* endpoints correctly return 403 for normal user (afi@kwabo.bj).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/stats", "issue": "The daily series loop is capped at `min(period, 30)` — for period=90 the chart still only returns 30 days of daily data. If 90-day resolution is intended, drop the cap (or clamp to 90). Not a blocker since UI probably aggregates weekly, but worth noting."},
+      {"endpoint": "POST /api/admin/team/assign", "issue": "Does not validate `email` field presence (KeyError risk) and does not forbid self-demotion separately from last-super-admin guard. Only basic input validation needed."},
+      {"endpoint": "PATCH /api/admin/settings", "issue": "`int(v)` cast on arbitrary input will raise unhandled ValueError (500) if client sends non-numeric. Wrap with try/except -> 400."},
+      {"endpoint": "POST /api/admin/payouts/{pid}/approve", "issue": "Status label change 'approved' between first and second approval is logged in audit, but no notification is sent to the seller once status becomes 'paid'. Minor UX gap."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "shadow* style props", "issue": "Console warning (pre-existing): '\"shadow*\" style props are deprecated. Use \"boxShadow\".' Multiple files in /app/frontend/app/**/*.tsx using shadowColor/shadowOffset/shadowOpacity/shadowRadius."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_phase5_6.py",
+    "/app/backend/tests/test_kwabo_api.py",
+    "/app/test_reports/pytest/pytest_phase5_6.xml",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Minor: cap/clamp daily series window in /api/admin/stats to match the requested period (currently always clamped to 30).",
+    "Minor: guard PATCH /api/admin/settings against non-integer values (currently 500 on bad input).",
+    "Minor: send a notification to the seller once a payout reaches 'paid' status.",
+    "Replace deprecated React Native 'shadow*' style props with 'boxShadow' across frontend StyleSheet.create() blocks (same action item from iteration_1 still open).",
+    "If 90-day analytics need true daily granularity, remove min(period, 30) in /api/admin/stats series construction."
+  ],
+  "critical_code_review_comments": [
+    "server.py has grown to ~1282 lines — strongly recommend splitting into routers (admin.py, finance.py, catalogue.py, settings.py, team.py, audit.py).",
+    "Payout approvals do not record WHICH user id approved on each step with timestamp — only an array of approver ids. For audit/four-eyes compliance, consider storing [{user_id, at, action}].",
+    "Settings version is monotonically incremented but no history collection is kept — audit_log stores before/after but a dedicated settings_history snapshot would be safer for rollback.",
+    "add_category / add_subcategory accept raw body dict without Pydantic validation — slug/name could be missing or malformed (would 500).",
+    "No pagination on /api/admin/audit (hard-capped at 200 then sliced to 100). For long-term use add cursor-based paging + filter by actor/action.",
+    "No index on payouts.status or audit_log.created_at — will slow when data grows.",
+    "Pending refund payouts share the 'payout' collection with seller payouts; filtering by kind='refund' only works because refund docs set `kind` but seller payouts don't. Explicitly set kind='payout' on normal payouts for clarity.",
+    "`require_admin` uses `_has_role(user, set())` which only returns True for super_admin/admin — intentional but non-obvious. A direct role check would be clearer."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_phase5_6.py (NEW — 24 tests covering phase 5/6)",
+    "/app/backend/tests/test_kwabo_api.py (updated TestAuth.test_login_admin to accept super_admin)"
+  ],
+  "success_rate": {"backend": "100% on new phase 5/6 (24/24); overall 98% (59/60) — only the pre-existing /api/upload storage integration still failing from iteration_1", "frontend": "Admin backoffice (dashboard, finance, catalogue, equipe, parametres, audit) + /ventes all load on 390x844 mobile viewport; period switch, approval buttons and category add modal visible; no red screen."},
+  "seed_data_creation": "Each test run creates: (1) one temporary admin test user test_admin_<hex>@kwabo.bj (promoted to admin then reverted to user); (2) a new category test-cat-<hex> and sub test-sub-<hex> under the first existing category — these persist in db.categories and show up in /api/meta (acceptable per agent-to-agent note). Multiple orders are created and completed to generate payouts; afi listing sold flags are reset once via a one-shot mongo script to re-run dispute tests. commission_bps is toggled 500 -> 700 -> 500 (reset).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `cd /app/backend && EXPO_PUBLIC_BACKEND_URL=https://mvp-to-mobile.preview.emergentagent.com python -m pytest tests/test_phase5_6.py -v`. If dispute tests skip, reset Afi listings via one-shot mongo update {sold:false,status:'approved'}. The test suite leaves behind TEST categories test-cat-<hex> and version-bumped settings (always reset commission_bps back to 500 at the end). Admin login = admin@kwabo.bj/admin1234 with role super_admin.",
+  "rca_of_issue": "N/A — all phase 5/6 flows (finance, dispute response, settings, catalogue, team, audit) working as specified."
+}
