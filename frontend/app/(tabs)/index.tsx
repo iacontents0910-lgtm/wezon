@@ -1,10 +1,9 @@
 import React from "react";
 import { View, ScrollView, Pressable, RefreshControl } from "react-native";
 import { useRouter } from "expo-router";
-import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { useQuery } from "@tanstack/react-query";
 import { AppHeader, useBottomPad } from "@/src/components/AppHeader";
+import { HeroBanner } from "@/src/components/HeroBanner";
 import { ListingCard } from "@/src/components/ListingCard";
 import { Text } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
@@ -12,7 +11,6 @@ import { api } from "@/src/api";
 import { fcfa, CATEGORY_ICON } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
-const HERO = "https://images.unsplash.com/photo-1734255026082-82fdc81991f0?w=1000&q=80";
 const STEPS = [
   ["Vous payez par Mobile Money", true],
   ["KWABO garde l'argent en sécurité", true],
@@ -57,11 +55,10 @@ export default function Home() {
       >
         {/* Hero */}
         <View style={styles.hero}>
-          <Image source={{ uri: HERO }} style={{ ...styles.heroImg }} contentFit="cover" />
-          <LinearGradient colors={["rgba(10,61,56,0.55)", "rgba(10,61,56,0.92)"]} style={styles.heroImg} />
+          <HeroBanner />
           <View style={styles.heroContent}>
-            <Text variant="h1" color="#fff">Achetez. Vendez.{"\n"}Négociez. En confiance.</Text>
-            <Text variant="small" color="rgba(255,255,255,0.9)" style={{ marginTop: spacing.sm }}>
+            <Text variant="h1">Achetez. Vendez.{"\n"}Négociez. En confiance.</Text>
+            <Text variant="small" muted style={{ marginTop: spacing.sm }}>
               Payez par Mobile Money. L'argent n'est versé au vendeur qu'une fois l'article entre vos mains.
             </Text>
             <Pressable testID="hero-search" onPress={() => router.push("/recherche")} style={styles.heroSearch}>
@@ -164,11 +161,10 @@ function Section({ title, children, action, actionLabel }: { title: string; chil
 }
 
 const useStyles = makeStyles((colors) => ({
-  hero: { height: 300 },
-  heroImg: { position: "absolute", width: "100%", height: "100%" },
-  heroContent: { flex: 1, justifyContent: "flex-end", padding: spacing.xl },
-  heroSearch: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: "#fff", borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: 14, marginTop: spacing.lg },
-  receipt: { marginHorizontal: spacing.lg, marginTop: -spacing.xl, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border, gap: spacing.sm },
+  hero: { padding: spacing.lg, paddingBottom: 0 },
+  heroContent: { paddingTop: spacing.lg },
+  heroSearch: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: colors.surfaceTertiary, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: spacing.md, paddingVertical: 14, marginTop: spacing.lg },
+  receipt: { marginHorizontal: spacing.lg, marginTop: spacing.lg, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border, gap: spacing.sm },
   receiptTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: spacing.sm },
   pill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: colors.brandTertiary, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   step: { flexDirection: "row", alignItems: "center", gap: spacing.sm },

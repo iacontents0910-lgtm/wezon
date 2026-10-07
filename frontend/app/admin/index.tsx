@@ -3,6 +3,7 @@ import { View, ScrollView, Pressable, RefreshControl } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
+import { HeroBanner } from "@/src/components/HeroBanner";
 import { Text } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { api } from "@/src/api";
@@ -48,6 +49,7 @@ export default function AdminDashboard() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Espace admin" back logo />
       <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+        <View style={{ marginBottom: spacing.lg }}><HeroBanner /></View>
         {/* Period */}
         <View style={styles.periods}>
           {[7, 30, 90].map((p) => (
