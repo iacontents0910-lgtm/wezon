@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, Notice, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
+import { SuspensionBanner } from "@/src/components/SuspensionBanner";
 import { api } from "@/src/api";
 import { fcfa } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
@@ -31,6 +32,16 @@ export default function Chat() {
   const [sending, setSending] = useState(false);
 
   const q = useQuery({ queryKey: ["conversation", id], queryFn: () => api.get(`/conversations/${id}`), refetchInterval: 5000 });
+  const chatStatus = useQuery({ queryKey: ["chat-status"], queryFn: () => api.get("/me/chat-status") });
+  const [susp, setSusp] = useState<{ started_at?: string; ends_at: string } | null>(null);
+  useEffect(() => {
+    if (chatStatus.data?.suspended) setSusp({ started_at: chatStatus.data.started_at, ends_at: chatStatus.data.ends_at });
+  }, [chatStatus.data]);
+  const handleGuard = (e: any, restore?: string) => {
+    if (e?.data?.code === "CHAT_SUSPENDED") { setSusp({ started_at: e.data.started_at, ends_at: e.data.ends_at }); setWarning(null); return true; }
+    if (e?.data?.code === "CONTACT_BLOCKED") { setWarning(`Message non envoyé. ${e.data.message}`); if (restore) setText(restore); return true; }
+    return false;
+  };
 
   useEffect(() => {
     if (offer === "1") { setOfferMode("offer"); setOfferOpen(true); }
@@ -51,6 +62,8 @@ export default function Chat() {
       await q.refetch();
       qc.invalidateQueries({ queryKey: ["conversations"] });
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+    } catch (e: any) {
+      if (!handleGuard(e, body)) { setText(body); toast(e.message || "Envoi impossible"); }
     } finally {
       setSending(false);
     }
@@ -71,6 +84,7 @@ export default function Chat() {
       await q.refetch();
       toast("Proposition envoyée");
     } catch (e: any) {
+      if (handleGuard(e)) { setOfferOpen(false); return; }
       toast(e.message || "Proposition refusée");
     }
   };
@@ -158,9 +172,9 @@ export default function Chat() {
         })}
       </ScrollView>
 
-      {warning ? <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}><Notice tone="warning" icon="shield-alert-outline">{warning}</Notice></View> : null}
+      {warning && !susp ? <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }} testID="chat-blocked"><Notice tone="warning" icon="shield-alert-outline">{warning}</Notice></View> : null}
 
-      {/* Composer */}
+      {susp ? <SuspensionBanner startedAt={susp.started_at} endsAt={susp.ends_at} onEnd={() => { setSusp(null); chatStatus.refetch(); }} /> : (
       <View style={[styles.composer, { paddingBottom: insets.bottom || spacing.md }]}>
         <TextInput
           testID="chat-input"
@@ -175,6 +189,7 @@ export default function Chat() {
           <Icon name="send" size={20} color={colors.onBrandPrimary} />
         </Pressable>
       </View>
+      )}
 
       {/* Offer modal */}
       <Modal visible={offerOpen} transparent animationType="slide" onRequestClose={() => setOfferOpen(false)}>

@@ -31,9 +31,11 @@ export async function clearToken() {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  data?: any;
+  constructor(message: string, status: number, data?: any) {
     super(message);
     this.status = status;
+    this.data = data;
   }
 }
 
@@ -51,6 +53,9 @@ async function request<T = any>(path: string, opts: RequestInit = {}): Promise<T
   }
   if (!res.ok) {
     const detail = (data && data.detail) || "Une erreur est survenue.";
+    if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+      throw new ApiError(detail.message || "Erreur", res.status, detail);
+    }
     throw new ApiError(typeof detail === "string" ? detail : "Erreur", res.status);
   }
   return data as T;
@@ -60,6 +65,7 @@ export const api = {
   get: <T = any>(p: string) => request<T>(p),
   post: <T = any>(p: string, body?: any) => request<T>(p, { method: "POST", body: body ? JSON.stringify(body) : undefined }),
   patch: <T = any>(p: string, body?: any) => request<T>(p, { method: "PATCH", body: body ? JSON.stringify(body) : undefined }),
+  put: <T = any>(p: string, body?: any) => request<T>(p, { method: "PUT", body: body ? JSON.stringify(body) : undefined }),
   raw: request,
   base: BASE,
 };

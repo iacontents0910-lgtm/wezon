@@ -189,13 +189,18 @@ DEFAULT_SETTINGS = {
     "four_eyes_threshold": 300000,
     "version": 1,
     # legal info printed on seller declarations (editable by super admin)
-    "company_name": "Digi Multi Services",
-    "company_rccm": "", "company_ifu": "", "company_address": "",
-    "company_phone": "", "company_email": "",
+    "company_name": "DIGI MULTI SERVICES",
+    "company_rccm": "RB/COT/26 B 43949", "company_ifu": "3202629856989",
+    "company_address": "N° de parcelle H, Maison Babalao Aisso, Cadjèhoun Agonga, 12ème arrondissement, Cotonou, Littoral, Bénin",
+    "company_phone": "+229 01 66 31 81 21", "company_email": "multiservicesdigi@gmail.com",
+    "company_legal_form": "Société à Responsabilité Limitée (SARL)", "company_manager": "Mahuton Isaac Aisso",
+    "company_tax_regime": "Micro et Petites Entreprises", "company_tax_center": "CIPE Champ de Foire",
+    "company_host": "",
     "terms_version": "CGU-2026-06",
 }
-TEXT_SETTINGS = {"company_name", "company_rccm", "company_ifu", "company_address",
-                 "company_phone", "company_email", "terms_version"}
+TEXT_SETTINGS = {"company_name", "company_rccm", "company_ifu", "company_address", "company_phone", "company_email",
+                 "company_legal_form", "company_manager", "company_tax_regime", "company_tax_center", "company_host",
+                 "terms_version"}
 
 
 async def get_settings() -> dict:
@@ -241,6 +246,7 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=6)
     name: str
+    accept_terms: bool = False
 
 
 class LoginIn(BaseModel):
@@ -336,7 +342,9 @@ class ResolveIn(BaseModel):
 
 # ----------------------------------------------------------- auth routes
 @api.post("/auth/register")
-async def register(body: RegisterIn):
+async def register(body: RegisterIn, request: Request):
+    if not body.accept_terms:
+        raise HTTPException(status_code=400, detail="Vous devez accepter les CGU, les CGV et la Politique de confidentialité.")
     existing = await db.users.find_one({"email": body.email.lower()})
     if existing:
         raise HTTPException(status_code=400, detail="Un compte existe déjà avec cet e-mail.")
@@ -351,6 +359,7 @@ async def register(body: RegisterIn):
         "created_at": now_iso(), "deleted_at": None,
     }
     await db.users.insert_one(user)
+    await legal.record_acceptance(uid, list(legal.ACCEPT_SLUGS), request)
     return {"token": make_token(uid), "user": public_user(user)}
 
 
@@ -551,6 +560,8 @@ async def create_listing(body: ListingIn, request: Request, user: dict = Depends
                             detail="Vous devez accepter les trois déclarations du vendeur pour publier.")
     if body.quantity < 1 or body.price < 500:
         raise HTTPException(status_code=400, detail="Prix ou quantité invalide.")
+    if contact_guard.analyse(f"{body.title}\n{body.description}\n{body.note or ''}")["decision"] in ("BLOCKED", "BLOCKED_WARNING"):
+        raise HTTPException(status_code=400, detail="Retirez les coordonnées (téléphone, e-mail, liens, réseaux) de votre annonce : les échanges se font via la messagerie KWABO.")
     proofs = []
     if body.proof_doc_ids:
         proofs = await db.ownership_docs.find(
@@ -758,11 +769,14 @@ async def send_message(cid: str, body: MessageIn, user: dict = Depends(get_user)
     c = await db.conversations.find_one({"conversation_id": cid}, NO_ID)
     if not c or user["user_id"] not in (c["buyer_id"], c["seller_id"]):
         raise HTTPException(status_code=404, detail="Conversation introuvable")
-    scan = domain.scan_for_contact(body.text)
+    if not (body.text or "").strip():
+        raise HTTPException(status_code=400, detail="Message vide.")
+    analysis = await security.guard_text(user, body.text, "chat", conversation_id=cid)
     msg = await push_message(cid, c, user["user_id"], body.text)
+    await security.store_review(analysis, msg["message_id"])
     await notify(c["seller_id"] if user["user_id"] == c["buyer_id"] else c["buyer_id"],
                  "Nouveau message", body.text[:60], f"/chat/{cid}")
-    return {"message": msg, "warning": domain.CONTACT_WARNING if scan["flagged"] else None}
+    return {"message": msg, "warning": None}
 
 
 @api.post("/conversations/{cid}/offers")
@@ -770,6 +784,7 @@ async def make_offer(cid: str, body: OfferIn, user: dict = Depends(get_user)):
     c = await db.conversations.find_one({"conversation_id": cid}, NO_ID)
     if not c or user["user_id"] not in (c["buyer_id"], c["seller_id"]):
         raise HTTPException(status_code=404, detail="Conversation introuvable")
+    await security.ensure_chat_open(user)
     listing = await db.listings.find_one({"listing_id": c["listing_id"]}, NO_ID)
     by = "buyer" if user["user_id"] == c["buyer_id"] else "seller"
     chain = await db.offers.find({"conversation_id": cid}, NO_ID).to_list(100)
@@ -810,6 +825,7 @@ async def respond_offer(oid: str, body: OfferRespondIn, user: dict = Depends(get
         raise HTTPException(status_code=400, detail="Cette proposition a déjà reçu une réponse.")
     if offer["proposed_by"] == user["user_id"]:
         raise HTTPException(status_code=400, detail="Vous ne pouvez pas répondre à votre propre proposition.")
+    await security.ensure_chat_open(user)
     if body.action == "accept":
         now = datetime.now(timezone.utc)
         await db.offers.update_one({"offer_id": oid}, {"$set": {
@@ -1383,12 +1399,18 @@ async def post_dispute_message(oid: str, body: dict, user: dict = Depends(get_us
     photo = body.get("photo")
     if not text and not photo:
         raise HTTPException(status_code=400, detail="Message vide.")
+    analysis = {}
+    if text and role != "kwabo":
+        # coordinates are blocked here too, but a chat suspension never prevents a buyer/seller from defending a dispute
+        analysis = await security.guard_text(user, text, "dispute", order_id=oid, enforce_suspension=False)
     msg = {
         "message_id": new_id("dmsg"), "order_id": oid, "sender_id": user["user_id"],
         "sender_name": "KWABO" if role == "kwabo" else user.get("name"), "role": role,
         "text": text, "photo": photo, "created_at": now_iso(),
     }
     await db.dispute_messages.insert_one({k: v for k, v in msg.items()})
+    if analysis:
+        await security.store_review(analysis, msg["message_id"])
     # notify the other parties
     targets = {o["buyer_id"], o["seller_id"]} - {user["user_id"]}
     for t in targets:
@@ -1523,6 +1545,9 @@ async def root():
 
 
 import compliance  # noqa: E402  (registers declaration / documents / receipt / moderation routes on `api`)
+import contact_guard  # noqa: E402
+import security  # noqa: E402  (anti-circumvention guard + admin review)
+import legal  # noqa: E402  (legal documents, versions, acceptances)
 
 app.include_router(api)
 app.add_middleware(
@@ -1533,6 +1558,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup():
+    await legal.seed_legal()
     await db.users.create_index("user_id", unique=True)
     await db.users.create_index("email", sparse=True)
     await db.listings.create_index("listing_id", unique=True)

@@ -4,6 +4,8 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, Button, Field, Notice } from "@/src/components/ui";
 import { Logo } from "@/src/components/Logo";
+import { HeroBanner } from "@/src/components/HeroBanner";
+import { LegalFooter } from "@/src/components/LegalFooter";
 import { Icon } from "@/src/components/Icon";
 import { useAuth } from "@/src/auth";
 import { ApiError } from "@/src/api";
@@ -50,8 +52,12 @@ export default function Login() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.surface }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={[styles.scroll, { paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xl }]} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
-          <Logo size={34} />
-          <Text variant="h1" style={{ marginTop: spacing.xl }}>Achetez et vendez{"\n"}en toute confiance</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.md }}>
+            <Logo size={52} />
+            <Text variant="h2">KWABO</Text>
+          </View>
+          <HeroBanner />
+          <Text variant="h1" style={{ marginTop: spacing.lg }}>Achetez et vendez{"\n"}en toute confiance</Text>
           <Text variant="body" muted style={{ marginTop: spacing.sm }}>
             Payez par Mobile Money. L'argent n'est versé au vendeur qu'une fois l'article entre vos mains.
           </Text>
@@ -59,7 +65,7 @@ export default function Login() {
 
         <View style={styles.badges}>
           <View style={styles.badge}><Icon name="shield-check" size={18} color={colors.brandPrimary} /><Text variant="caption">Paiement protégé</Text></View>
-          <View style={styles.badge}><Icon name="check-decagram" size={18} color={colors.brandPrimary} /><Text variant="caption">Vendeurs vérifiés</Text></View>
+          <View style={styles.badge}><Icon name="clipboard-check-outline" size={18} color={colors.brandPrimary} /><Text variant="caption">Annonces modérées</Text></View>
           <View style={styles.badge}><Icon name="scale-balance" size={18} color={colors.brandPrimary} /><Text variant="caption">Recours en cas de litige</Text></View>
         </View>
 
@@ -84,6 +90,7 @@ export default function Login() {
             Démo — compte test : admin@kwabo.bj / admin1234 · afi@kwabo.bj / kwabo1234
           </Text>
         </View>
+        <LegalFooter />
       </ScrollView>
     </KeyboardAvoidingView>
   );

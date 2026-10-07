@@ -14,6 +14,7 @@ import { ErrorBoundary } from "@/src/components/error-boundary";
 import { queryClient } from "@/src/query-client";
 import { AuthProvider, useAuth } from "@/src/auth";
 import { ToastProvider } from "@/src/components/ui";
+import { LegalGate } from "@/src/components/LegalGate";
 import { useTheme } from "@/src/theme";
 
 LogBox.ignoreAllLogs(true);
@@ -49,7 +50,8 @@ function Gate() {
   useEffect(() => {
     if (loading) return;
     const inAuth = segments[0] === "(auth)";
-    if (!user && !inAuth) router.replace("/(auth)/login");
+    const isPublic = inAuth || segments[0] === "legal";
+    if (!user && !isPublic) router.replace("/(auth)/login");
     else if (user && inAuth) router.replace("/(tabs)");
   }, [user, loading, segments, router]);
 
@@ -64,6 +66,7 @@ function Gate() {
     <>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.surface } }} />
+      <LegalGate />
     </>
   );
 }

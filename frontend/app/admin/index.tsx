@@ -31,6 +31,9 @@ export default function AdminDashboard() {
     { icon: "file-search-outline", label: "Annonces, documents & vérifications", count: s?.docs_to_review, route: "/admin/dossiers", show: canModerate },
     { icon: "flag-outline", label: "Signalements", count: s?.open_reports, route: "/admin/signalements", show: canModerate },
     { icon: "file-document-outline", label: "Décharges / déclarations", route: "/admin/declarations", show: canModerate },
+    { icon: "shield-alert-outline", label: "Sécurité · Tentatives de contournement", route: "/admin/securite", show: canModerate },
+    { icon: "file-sign", label: "Documents juridiques (édition)", route: "/admin/juridique", show: isAdmin },
+    { icon: "scale-balance", label: "Informations légales", route: "/legal", show: true },
     { icon: "cart-outline", label: "Commandes", count: s?.payment_eligible, route: "/admin/commandes", show: true },
     { icon: "shield-lock-outline", label: "Fonds bloqués", route: "/admin/fonds", show: true },
     { icon: "scale-balance", label: "Litiges", count: s?.open_disputes, route: "/admin/litiges", show: isAdmin },
@@ -43,7 +46,7 @@ export default function AdminDashboard() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
-      <AppHeader title="Espace admin" back />
+      <AppHeader title="Espace admin" back logo />
       <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
         {/* Period */}
         <View style={styles.periods}>

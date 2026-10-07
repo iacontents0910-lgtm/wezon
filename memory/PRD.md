@@ -95,3 +95,11 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Thème Clair / Sombre / Auto, conservé (Compte → Apparence).
 - Google Auth : gestion de l'annulation et du « dismiss » sur Android, schéma kwabo://.
 - Backlog : FedaPay production, SMS OTP réel, validation juridique des CGU (Bénin).
+
+## Juridique, marque et anti-contournement (2026) — terminé côté code
+- Logo officiel (assets/brand/logo_256.png) en haut à gauche des écrans principaux, de l'admin et de la connexion/inscription ; image d'accueil (hero_top.jpg) avec téléphone en « alarme » toutes les 3 s (Reanimated) sur la connexion et l'inscription.
+- 7 documents juridiques en base (legal_documents, versions dans legal_versions, contenu initial dans backend/legal_content.py, champs {{company_*}} remplis depuis les Paramètres). Pages /legal et /legal/[slug] (sommaire, sections dépliables, passages à valider par un juriste signalés). Éditeur admin dans /admin/juridique.
+- Acceptation : case à cocher à l'inscription (backend : accept_terms obligatoire) ; LegalGate demande l'acceptation aux utilisateurs Google/téléphone et après une version majeure (legal_acceptances).
+- Mot de passe : bouton 👁 dans Field (secureTextEntry), libellé d'accessibilité.
+- Anti-contournement : backend/contact_guard.py (score), backend/security.py (application des sanctions). Statuts ALLOWED / REVIEW_REQUIRED / BLOCKED / USER_SUSPENDED ; suspensions de 24 h, 72 h puis 7 jours ; journal contact_exchange_attempts (conservé 180 jours) ; écran admin /admin/securite ; compte à rebours dans le chat. Appliqué au chat, aux offres (pendant la suspension), aux litiges (contenu bloqué, mais la suspension ne s'applique pas aux litiges) et aux annonces (coordonnées refusées).
+- Analyse OCR des images : non (choix de l'utilisateur).

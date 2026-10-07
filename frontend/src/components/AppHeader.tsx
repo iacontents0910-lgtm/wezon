@@ -9,7 +9,7 @@ import { Text } from "@/src/components/ui";
 import { api } from "@/src/api";
 import { useTheme, spacing } from "@/src/theme";
 
-export function AppHeader({ title, showLogo, back }: { title?: string; showLogo?: boolean; back?: boolean }) {
+export function AppHeader({ title, showLogo, back, logo }: { title?: string; showLogo?: boolean; back?: boolean; logo?: boolean }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { colors } = useTheme();
@@ -38,8 +38,17 @@ export function AppHeader({ title, showLogo, back }: { title?: string; showLogo?
           <Icon name="arrow-left" size={24} color={colors.onSurface} />
         </Pressable>
       ) : null}
-      {showLogo ? <Logo size={24} /> : <Text variant="h2" style={{ flex: 1 }}>{title}</Text>}
-      {showLogo ? <View style={{ flex: 1 }} /> : null}
+      {showLogo ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 }}>
+          <Logo size={44} />
+          <Text variant="h2">KWABO</Text>
+        </View>
+      ) : (
+        <>
+          {!back || logo ? <Logo size={36} /> : null}
+          <Text variant="h2" style={{ flex: 1 }} numberOfLines={1}>{title}</Text>
+        </>
+      )}
       <Pressable testID="header-notif" onPress={() => router.push("/notifications")} hitSlop={10}>
         <Icon name="bell-outline" size={24} color={colors.onSurface} />
         {unread > 0 ? (

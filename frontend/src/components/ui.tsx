@@ -215,14 +215,33 @@ export function Field({
 }: React.ComponentProps<typeof TextInput> & { label?: string; error?: string }) {
   const styles = useFieldStyles();
   const { colors } = useTheme();
+  const isPassword = !!props.secureTextEntry;
+  const [visible, setVisible] = React.useState(false);
   return (
     <View style={styles.wrap}>
       {label ? <RNText style={styles.label}>{label}</RNText> : null}
-      <TextInput
-        placeholderTextColor={colors.muted}
-        style={[styles.input, error ? styles.err : null, props.multiline ? { minHeight: 96, textAlignVertical: "top" } : null]}
-        {...props}
-      />
+      <View>
+        <TextInput
+          placeholderTextColor={colors.muted}
+          style={[styles.input, error ? styles.err : null, props.multiline ? { minHeight: 96, textAlignVertical: "top" } : null, isPassword ? { paddingRight: 52 } : null]}
+          {...props}
+          secureTextEntry={isPassword && !visible}
+        />
+        {isPassword ? (
+          <Pressable
+            testID={props.testID ? `${props.testID}-toggle` : "password-toggle"}
+            onPress={() => setVisible((v) => !v)}
+            accessibilityRole="button"
+            accessibilityLabel={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+            aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+            focusable
+            hitSlop={8}
+            style={{ position: "absolute", right: 4, top: 0, bottom: 0, width: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Icon name={visible ? "eye-off-outline" : "eye-outline"} size={22} color={colors.onSurfaceSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
       {error ? <RNText style={styles.errText}>{error}</RNText> : null}
     </View>
   );

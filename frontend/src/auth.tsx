@@ -114,7 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUserState(r.user);
   };
   const signUp = async (email: string, password: string, name: string) => {
-    const r = await api.post<{ token: string; user: User }>("/auth/register", { email, password, name });
+    const r = await api.post<{ token: string; user: User }>("/auth/register", { email, password, name, accept_terms: true });
     await saveToken(r.token);
     setUserState(r.user);
   };

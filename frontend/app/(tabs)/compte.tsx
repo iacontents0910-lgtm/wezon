@@ -67,6 +67,7 @@ export default function Compte() {
     { icon: "tag-outline", label: "Mes annonces", route: "/mes-annonces" },
     { icon: "heart-outline", label: "Mes favoris", route: "/favoris" },
     { icon: "bell-outline", label: "Notifications", route: "/notifications" },
+    { icon: "scale-balance", label: "Informations légales et confidentialité", route: "/legal" },
   ];
   if (["admin", "super_admin", "moderator", "finance"].includes(user.role)) menu.push({ icon: "view-dashboard-outline", label: "Espace admin", route: "/admin" });
 
