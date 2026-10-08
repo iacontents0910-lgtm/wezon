@@ -1,0 +1,39 @@
+{
+  "summary": "KWABO order-scoped contact-sharing permissions: 18/18 backend pytests pass (test_contact_permissions.py). Validated: (1) phone in conversation WITHOUT paid order -> 423 CHAT_SUSPENDED (confirmed via /me/chat-status, admin lift idempotent); (2) same phone text in paid-order conversation -> 403 CONTACT_BLOCKED with detail.request_permission=true and detail.order_id, and /me/chat-status stays suspended=false (no sanction); (3) POST /orders/{oid}/contact-permissions edge cases: short justification -> 400, empty categories -> 400, non-party (mariam) -> 404, duplicate pending -> 400, valid request stored as PENDING; (4) GET /orders/{oid}/contact-permissions and GET /conversations/{cid}/contact-permission both expose the pending request to buyer and seller; (5) GET /admin/contact-permissions?tab=pending|active|history&q= works with search and risk_incidents enrichment; (6) non-staff (koffi) hitting admin routes -> 403; (7) moderator (mariam promoted via /admin/team/assign) approving EMAIL -> 403; admin approving EMAIL without reason -> 400; admin approving PHONE+MEETING_POINT -> PARTIALLY_APPROVED with expires_at ~72h; revoke works; empty revoke reason -> 400; reject works; audit log /admin/audit?table=contact_permissions contains contact_permission.* actions; (8) after approval: phone message in that conversation = 200, 'Ecris-moi sur WhatsApp' = 403, 'jean@gmail.com' = 403, 'on règle directement hors kwabo' = blocked (403 or 423 if prior strikes), phone in ANOTHER conversation of same buyer still blocked; (9) seller SHIPPED transition + POST /api/orders/{oid}/receipt-code with buyer code -> permission auto-EXPIRED via sweep (view.active=None, view.last.status in EXPIRED|REVOKED); subsequent phone blocked again; (10) PATCH /api/admin/settings contact_permission_hours=24 then new approval expires in ~24h — restored to 72 before cleanup. Frontend (390x844) admin preview-smoke: /admin index shows 'Autorisations de coordonnées'; /admin/autorisations exposes filter-pending/filter-active/filter-history/filter-incidents + cp-search; active tab lists existing cp-revoke-* buttons (5 after suite); /admin/parametres exposes setting-contact_permission_hours.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_contact_permissions.py",
+    "/app/test_reports/pytest/pytest_contact_permissions.xml"
+  ],
+  "action_items": [
+    "Cleanup noted by the user: this run created several TEST_CP_* / TEST_CPNO_* / TEST_CPH_* / TEST_CPREJ_* listings owned by afi and marked them sold=true by purchasing them with koffi. Consider resetting sold=false (or deleting the TEST_ listings) if seed inventory is needed for the next demo.",
+    "contact_permission_hours was restored to 72 at the end of TestSettingsHours.",
+    "mariam was promoted to moderator mid-suite and restored to 'user' in the same test. Verified role flipped back; existing tokens for mariam issued before restoration retain the moderator role until re-login (JWT does not carry role, server reads live DB each call — role check is live, so this is safe).",
+    "chat_suspension_count for koffi/mariam carries over across runs (by design: see security.py ladder). Tests tolerate this by lifting via /admin/security/attempts after each potential suspension — buyer never ends up suspended at the end of the suite."
+  ],
+  "critical_code_review_comments": [
+    "permissions.py is tight and well-separated (174 lines). CATEGORIES / BASIC / SENSITIVE sets, COVERS map and PLATFORM map make the permission matrix auditable at a glance.",
+    "security.guard_text: when conversation_id is provided AND the message is not a payment_bypass, the order-aware branch runs first. Payment-bypass intentionally bypasses the permission branch — correct per spec (always blocked, may escalate).",
+    "permissions.sweep is invoked at every active_permission(), order_permission_view() and admin list endpoint — expiry is effectively lazy. For a background sweep in production the main agent should schedule a periodic task so expiries propagate to UI even without visitors.",
+    "decide_permission replaces any prior ACTIVE permission on the same order with EXPIRED(reason='Remplacée par une nouvelle autorisation') before setting the new one — avoids duplicate ACTIVE rows.",
+    "SENSITIVE categories (EMAIL, EXTERNAL_SOCIAL, EXTERNAL_MESSAGING, VIDEO_CONFERENCE, EXTERNAL_LINK) require (a) admin/super_admin and (b) non-empty reason — both enforced server-side.",
+    "server.py is now ~1582 lines (same note as iteration_5); permissions.py and security.py are good extractions. Admin routes still live in server.py and could be split.",
+    "Audit coverage: contact_permission.request, .approved, .partially_approved, .rejected, .revoke are all logged via log_audit — verified via /admin/audit?table=contact_permissions."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_contact_permissions.py (created)",
+    "/app/test_reports/pytest/pytest_contact_permissions.xml (generated)"
+  ],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% of surfaced admin testIDs verified (index link, 4 filter tabs, cp-search, cp-revoke-*, setting-contact_permission_hours)"},
+  "seed_data_creation": "Created ~5 TEST_CP*_* listings owned by afi (approved then purchased by koffi); created & paid several orders; promoted mariam to moderator then back to 'user'; several contact_permissions rows created, approved/revoked/expired; contact_permission_hours temporarily set to 24 then restored to 72. Chat suspensions caused during the suite were lifted via /admin/security/attempts.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with -n 0 (serial) so module-level _state['pid'] propagates between TestRequestEndpoints and TestAdminDecide; pytest.ini forces -n 2 --dist loadscope which would silently break shared state across classes. The /api/conversations list payload nests the listing under conv.listing.listing_id — do NOT look for conv.listing_id. /api/me doesn't exist; use /api/auth/me or auth['user']['user_id']. The paid_order fixture pre-creates a conversation before POST /api/orders so the chat exists at message time.",
+  "rca_of_issue": "N/A — all contact-permission flows verified end-to-end."
+}

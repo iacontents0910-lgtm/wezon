@@ -9,6 +9,7 @@ import { Text, Button, Notice, Pill, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { api, fileUrl } from "@/src/api";
 import { openSecureDocument } from "@/src/secure";
+import { ContactPermissionCard, ContactPermissionSheet } from "@/src/components/ContactPermission";
 import { fcfa } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
@@ -50,6 +51,8 @@ export default function Commande() {
     },
   });
   const [disputeOpen, setDisputeOpen] = useState(false);
+  const [cpOpen, setCpOpen] = useState(false);
+  const cp = useQuery({ queryKey: ["order-cp", id], queryFn: () => api.get(`/orders/${id}/contact-permissions`), enabled: !!q.data && q.data.my_role !== "admin" });
   const [reason, setReason] = useState("");
   const [rateOpen, setRateOpen] = useState(false);
   const [rating, setRating] = useState(5);
@@ -180,6 +183,8 @@ export default function Commande() {
         {o.status === "REFUNDED" ? <Notice tone="success" icon="cash-refund">Vous avez été remboursé(e).</Notice> : null}
         {o.status === "CANCELLED" ? <Notice tone="error" icon="close-circle-outline">Commande annulée.</Notice> : null}
 
+        {cp.data ? <ContactPermissionCard info={cp.data} onRequest={() => setCpOpen(true)} /> : null}
+        <ContactPermissionSheet orderId={id} visible={cpOpen} onClose={() => setCpOpen(false)} onDone={() => cp.refetch()} />
         {/* Receipt code — buyer */}
         {isBuyer && o.receipt_code && !special ? (
           <View style={styles.code} testID="receipt-code-card">

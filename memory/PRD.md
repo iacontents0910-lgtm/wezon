@@ -103,3 +103,11 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Mot de passe : bouton 👁 dans Field (secureTextEntry), libellé d'accessibilité.
 - Anti-contournement : backend/contact_guard.py (score), backend/security.py (application des sanctions). Statuts ALLOWED / REVIEW_REQUIRED / BLOCKED / USER_SUSPENDED ; suspensions de 24 h, 72 h puis 7 jours ; journal contact_exchange_attempts (conservé 180 jours) ; écran admin /admin/securite ; compte à rebours dans le chat. Appliqué au chat, aux offres (pendant la suspension), aux litiges (contenu bloqué, mais la suspension ne s'applique pas aux litiges) et aux annonces (coordonnées refusées).
 - Analyse OCR des images : non (choix de l'utilisateur).
+
+## Partage contrôlé des coordonnées (2026) — terminé côté code
+- backend/permissions.py : collection contact_permissions (statuts PENDING, APPROVED, PARTIALLY_APPROVED, REJECTED, EXPIRED, REVOKED), 10 catégories (PHONE, DELIVERY_ADDRESS, MEETING_POINT, DELIVERY_INSTRUCTIONS, DRIVER_CONTACT, EMAIL, EXTERNAL_SOCIAL, EXTERNAL_MESSAGING, VIDEO_CONFERENCE, EXTERNAL_LINK), toutes bloquées par défaut.
+- Demande possible par l'acheteur ou le vendeur de FUNDS_HELD à AWAITING_RECEIPT_CONFIRMATION (justification obligatoire). Les modérateurs n'accordent que les 5 catégories de base ; les admins peuvent accorder toutes les catégories, avec justification écrite pour les catégories sensibles.
+- Durée : contact_permission_hours (72 h par défaut, réglable dans Paramètres). Expiration automatique (balayage « sweep ») à l'échéance ou à la fin de la commande (réception confirmée, annulation, remboursement) ; autorisation suspendue (non utilisable) pendant un litige.
+- security.guard_text : le contenu détecté passe s'il est couvert par l'autorisation active de la commande de la conversation ; sinon il est bloqué avec request_permission, sans sanction quand une commande existe. Le contournement du paiement reste toujours bloqué.
+- Interface : carte et formulaire de demande dans la commande et le chat (ContactPermission.tsx) ; écran admin /admin/autorisations (En attente, Actives, Historique, Incidents) ; décisions inscrites au journal d'audit et notifiées.
+- Pas de rôle livreur (choix de l'utilisateur) : seule la catégorie DRIVER_CONTACT existe.

@@ -187,6 +187,7 @@ DEFAULT_SETTINGS = {
     "seller_delay_hours": 72,
     "protection_hours": 72,
     "four_eyes_threshold": 300000,
+    "contact_permission_hours": 72,
     "version": 1,
     # legal info printed on seller declarations (editable by super admin)
     "company_name": "DIGI MULTI SERVICES",
@@ -1499,7 +1500,8 @@ async def read_settings(user: dict = Depends(require_admin)):
 async def update_settings(body: dict, user: dict = Depends(require_super)):
     current = await get_settings()
     allowed = {"commission_bps", "collection_bps", "floor_bps", "max_rounds",
-               "min_protected", "max_protected", "seller_delay_hours", "protection_hours", "four_eyes_threshold"}
+               "min_protected", "max_protected", "seller_delay_hours", "protection_hours", "four_eyes_threshold",
+               "contact_permission_hours"}
     try:
         upd = {k: int(v) for k, v in body.items() if k in allowed}
     except (ValueError, TypeError):
@@ -1546,6 +1548,7 @@ async def root():
 
 import compliance  # noqa: E402  (registers declaration / documents / receipt / moderation routes on `api`)
 import contact_guard  # noqa: E402
+import permissions  # noqa: E402  (order-scoped contact sharing permissions)
 import security  # noqa: E402  (anti-circumvention guard + admin review)
 import legal  # noqa: E402  (legal documents, versions, acceptances)
 

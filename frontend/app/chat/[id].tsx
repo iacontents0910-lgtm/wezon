@@ -7,6 +7,7 @@ import { AppHeader } from "@/src/components/AppHeader";
 import { Text, Button, Notice, useToast } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { SuspensionBanner } from "@/src/components/SuspensionBanner";
+import { ContactPermissionCard, ContactPermissionSheet } from "@/src/components/ContactPermission";
 import { api } from "@/src/api";
 import { fcfa } from "@/src/format";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
@@ -34,12 +35,15 @@ export default function Chat() {
   const q = useQuery({ queryKey: ["conversation", id], queryFn: () => api.get(`/conversations/${id}`), refetchInterval: 5000 });
   const chatStatus = useQuery({ queryKey: ["chat-status"], queryFn: () => api.get("/me/chat-status") });
   const [susp, setSusp] = useState<{ started_at?: string; ends_at: string } | null>(null);
+  const cpInfo = useQuery({ queryKey: ["conv-cp", id], queryFn: () => api.get(`/conversations/${id}/contact-permission`) });
+  const [cpOpen, setCpOpen] = useState(false);
+  const [needPerm, setNeedPerm] = useState(false);
   useEffect(() => {
     if (chatStatus.data?.suspended) setSusp({ started_at: chatStatus.data.started_at, ends_at: chatStatus.data.ends_at });
   }, [chatStatus.data]);
   const handleGuard = (e: any, restore?: string) => {
     if (e?.data?.code === "CHAT_SUSPENDED") { setSusp({ started_at: e.data.started_at, ends_at: e.data.ends_at }); setWarning(null); return true; }
-    if (e?.data?.code === "CONTACT_BLOCKED") { setWarning(`Message non envoyé. ${e.data.message}`); if (restore) setText(restore); return true; }
+    if (e?.data?.code === "CONTACT_BLOCKED") { setNeedPerm(!!e.data.request_permission); if (e.data.request_permission) cpInfo.refetch(); setWarning(`Message non envoyé. ${e.data.message}`); if (restore) setText(restore); return true; }
     return false;
   };
 
@@ -172,7 +176,14 @@ export default function Chat() {
         })}
       </ScrollView>
 
-      {warning && !susp ? <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }} testID="chat-blocked"><Notice tone="warning" icon="shield-alert-outline">{warning}</Notice></View> : null}
+      {cpInfo.data?.order_id ? <View style={{ paddingHorizontal: spacing.lg }}><ContactPermissionCard info={cpInfo.data} onRequest={() => setCpOpen(true)} /></View> : null}
+      {cpInfo.data?.order_id ? <ContactPermissionSheet orderId={cpInfo.data.order_id} visible={cpOpen} onClose={() => setCpOpen(false)} onDone={() => cpInfo.refetch()} /> : null}
+      {warning && !susp ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm }} testID="chat-blocked">
+          <Notice tone="warning" icon="shield-alert-outline">{warning}</Notice>
+          {needPerm && cpInfo.data?.can_request ? <Button title="Demander l'autorisation" kind="ghost" icon="shield-key-outline" onPress={() => setCpOpen(true)} testID="chat-request-permission" /> : null}
+        </View>
+      ) : null}
 
       {susp ? <SuspensionBanner startedAt={susp.started_at} endsAt={susp.ends_at} onEnd={() => { setSusp(null); chatStatus.refetch(); }} /> : (
       <View style={[styles.composer, { paddingBottom: insets.bottom || spacing.md }]}>

@@ -15,6 +15,7 @@ const FIELDS: [string, string, string][] = [
   ["seller_delay_hours", "Délai vendeur (h)", "heures avant expédition"],
   ["protection_hours", "Fenêtre de protection (h)", "heures avant libération auto"],
   ["four_eyes_threshold", "Seuil double validation", "FCFA pour versements"],
+  ["contact_permission_hours", "Durée d'autorisation des coordonnées", "heures (défaut 72)"],
 ];
 const TEXT_FIELDS: [string, string][] = [
   ["company_name", "Raison sociale"], ["company_rccm", "RCCM"], ["company_ifu", "IFU"],

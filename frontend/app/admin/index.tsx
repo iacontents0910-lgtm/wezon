@@ -33,6 +33,7 @@ export default function AdminDashboard() {
     { icon: "flag-outline", label: "Signalements", count: s?.open_reports, route: "/admin/signalements", show: canModerate },
     { icon: "file-document-outline", label: "Décharges / déclarations", route: "/admin/declarations", show: canModerate },
     { icon: "shield-alert-outline", label: "Sécurité · Tentatives de contournement", route: "/admin/securite", show: canModerate },
+    { icon: "shield-key-outline", label: "Sécurité & Transactions · Autorisations de coordonnées", route: "/admin/autorisations", show: canModerate },
     { icon: "file-sign", label: "Documents juridiques (édition)", route: "/admin/juridique", show: isAdmin },
     { icon: "scale-balance", label: "Informations légales", route: "/legal", show: true },
     { icon: "cart-outline", label: "Commandes", count: s?.payment_eligible, route: "/admin/commandes", show: true },

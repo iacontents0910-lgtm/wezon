@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
 import contact_guard
+import permissions
 from server import api, db, NO_ID, get_user, require_moderator, new_id, now_iso, notify, log_audit
 
 LADDER_HOURS = [24, 72, 168]   # 1st confirmed attempt 24h, 2nd 72h (+review), 3rd+ 7 days (+mandatory review)
@@ -53,6 +54,16 @@ async def guard_text(user: dict, text: str, context: str, conversation_id: str =
     a = contact_guard.analyse(text)
     if a["decision"] == "ALLOWED":
         return a
+    order = None
+    if conversation_id and "payment_bypass" not in a["types"]:
+        conv = await db.conversations.find_one({"conversation_id": conversation_id}, NO_ID)
+        order = await permissions.active_order_for_conversation(conv) if conv else None
+        if order:
+            perm = await permissions.active_permission(order)
+            if perm and permissions.covered(a, perm["granted"]):
+                await db.contact_permissions.update_one({"permission_id": perm["permission_id"]},
+                                                        {"$inc": {"messages_allowed": 1}, "$set": {"last_used_at": now_iso()}})
+                return {**a, "decision": "ALLOWED", "permission_id": perm["permission_id"]}
     since = (_now() - timedelta(days=REPEAT_WINDOW_DAYS)).isoformat()
     previous = await db.contact_exchange_attempts.count_documents(
         {"user_id": user["user_id"], "decision": {"$in": ["BLOCKED", "BLOCKED_WARNING"]}, "created_at": {"$gte": since},
@@ -68,6 +79,14 @@ async def guard_text(user: dict, text: str, context: str, conversation_id: str =
         rec["action_taken"] = "SENT_FLAGGED"
         a["_record"] = rec  # caller stores it with the message id
         return a
+    if order:
+        # an order exists: block without sanction and invite the user to request an order-scoped permission
+        rec.update({"order_id": order["order_id"], "action_taken": "BLOCKED_PERMISSION_REQUIRED"})
+        await db.contact_exchange_attempts.insert_one(dict(rec))
+        raise HTTPException(status_code=403, detail={
+            "code": "CONTACT_BLOCKED", "request_permission": True, "order_id": order["order_id"],
+            "message": "Cette information n'est pas autorisée pour cette commande. Vous pouvez demander à KWABO "
+                       "l'autorisation de partager uniquement les coordonnées nécessaires à la remise ou à la livraison."})
     confirmed = a["decision"] == "BLOCKED" or previous >= 1
     if not confirmed:
         rec["action_taken"] = "MESSAGE_BLOCKED"

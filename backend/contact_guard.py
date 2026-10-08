@@ -175,6 +175,19 @@ def analyse(text: str) -> dict:
         hit("address", 0.75)
 
     score = max(findings.values()) if findings else 0.0
+    kinds = set()
+    if "platform" in findings:
+        if any(p in comp for p in ("whatsapp", "whatsap", "watsapp", "watsap", "wathsapp", "whatapp", "telegram", "skype", "messenger", "viber", "wechat")) \
+                or re.search(r"\b(wa|wtsp|whats|tg|signal|imo|discord)\b", low):
+            kinds.add("messaging")
+        if re.search(r"\b(zoom|meet|teams|google meet|gmeet)\b", low):
+            kinds.add("video")
+        if any(p in comp for p in ("facebook", "instagram", "snapchat", "tiktok")) or re.search(r"\b(fb|insta|ig|snap|linkedin|twitter|x\.com)\b", low):
+            kinds.add("social")
+        if re.search(r"\b(jumia|coinafrique|afrimarket|leboncoin)\b", low):
+            kinds.add("link")
+        if not kinds:
+            kinds.add("messaging")
     strong_hits = [k for k, v in findings.items() if v >= 0.5]
     if len(strong_hits) >= 2:
         score = min(1.0, score + 0.1)
@@ -187,5 +200,5 @@ def analyse(text: str) -> dict:
     else:
         decision = "ALLOWED"
     types = sorted(findings, key=lambda k: -findings[k])
-    return {"score": round(score, 2), "decision": decision, "types": types,
+    return {"score": round(score, 2), "decision": decision, "types": types, "platform_kinds": sorted(kinds),
             "labels": [LABELS[k] for k in types], "findings": findings}
