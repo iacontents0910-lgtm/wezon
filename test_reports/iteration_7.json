@@ -1,0 +1,34 @@
+{
+  "summary": "KWABO contact-permissions: justification is now OPTIONAL — fully validated. Backend (18/18 pytest in test_contact_permissions.py pass; updated TestRequestEndpoints.test_request_edge_cases_and_create to drop the obsolete short-justification==400 assertion and add new assertions: POST /api/orders/{oid}/contact-permissions with categories only (no justification field) -> 200 PENDING with p.justification=='', empty categories still -> 400, non-party -> 404, duplicate pending -> 400). Frontend E2E (390x844) as buyer koffi@kwabo.bj on real order ord_472aa809867f (status=SELLER_NOTIFIED, no prior pending): opened /commande/{oid}, tapped cp-open, verified cp-submit aria-disabled='true' with zero selection, tapped cp-PHONE only (no justification text), cp-submit became ENABLED (aria-disabled null), submission returned 200, card re-rendered with cp-pending text 'Demande de partage en cours d'examen par KWABO (Numéro de téléphone).'. Admin E2E as admin@kwabo.bj on /admin/autorisations: pending tab shows row with empty justification (« »), opened grant sheet (TEST ID grant-approve) with PHONE pre-checked, approve button already enabled (justification not required for PHONE which is BASIC), approval returned 200, toast 'Autorisation accordée', pending list now empty.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/autorisations", "issues": ["Row shows '« »' (empty french quotes) when justification is empty — purely cosmetic, non-blocking. Consider hiding the justification line when p.justification is falsy in /app/frontend/app/admin/autorisations.tsx:95."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_contact_permissions.py",
+    "/app/test_reports/pytest/pytest_contact_permissions.xml"
+  ],
+  "action_items": [
+    "(optional, cosmetic only) In /app/frontend/app/admin/autorisations.tsx line 95, hide the «...» justification line when p.justification is empty to avoid an empty quote block in the pending card."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/permissions.py PermissionRequestIn.justification correctly defaults to '' (line 108) and the handler no longer enforces a minimum length; empty categories still returns 400 at line 119-120. Business rule 'justification OPTIONAL' is correctly implemented.",
+    "/app/frontend/src/components/ContactPermission.tsx line 64: disabled={!cats.length && !(other && why.trim().length > 0)} — correct truth table: button enabled as soon as (any category is selected) OR (Autre motif is checked AND user typed something). The fallback at line 37 (cats.length ? cats : ['DELIVERY_INSTRUCTIONS']) ensures the body always has >=1 category even in the Autre-motif-only path, which matches the server contract.",
+    "SENSITIVE categories (EMAIL/SOCIAL/etc.) still require written justification at approval time (permissions.py line 197-198), which is distinct from the request-time justification — that server-side guard is preserved. Confirmed by the still-passing TestAdminDecide.test_admin_email_without_reason_rejected test."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_contact_permissions.py (updated TestRequestEndpoints.test_request_edge_cases_and_create: removed short-justification==400 assertion; added categories-only no-justification==200 assertion; justification=='' assertion on persisted permission)",
+    "/app/test_reports/pytest/pytest_contact_permissions.xml (regenerated — 18/18 passed)"
+  ],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% (buyer request + admin approve E2E verified)"},
+  "seed_data_creation": "Created 1 contact_permission (cpm_a324af8ee189) for order ord_472aa809867f (koffi buyer / afi seller) during the buyer E2E, then APPROVED it with PHONE in the admin E2E — order now has an active ~72h permission.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "pytest.ini forces -n 2 --dist loadscope which breaks module-level _state sharing across TestRequestEndpoints and TestAdminDecide; run with 'pytest -o addopts=\"\" ...' to execute serially. Login route is /login not /connexion. The frontend uses EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL). Test credentials in /app/memory/test_credentials.md use @kwabo.bj (not .com) and passwords admin1234 / kwabo1234 — the review_request mentions '@kwabo.com' and 'Pass1234' which are incorrect; use the .md values.",
+  "rca_of_issue": "User-reported bug — 'green Envoyer la demande button stayed disabled after selecting a contact type' — is NOT reproducible against the current code. The frontend disabled condition at ContactPermission.tsx:64 correctly flips to false as soon as cats.length>0, and the backend accepts empty justification (defaults to ''). Verified end-to-end with real buyer+admin flow against the public preview. The regression that originally kept the button disabled (likely an earlier version requiring justification.trim().length>=N) is already fixed in this iteration."
+}

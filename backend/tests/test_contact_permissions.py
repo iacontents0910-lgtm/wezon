@@ -167,38 +167,32 @@ class TestPhoneWithOrder:
 class TestRequestEndpoints:
     def test_request_edge_cases_and_create(self, api_client, ctx, paid_order):
         oid = paid_order["oid"]
-        # Short justification -> 400
-        r = api_client.post(f"{BASE_URL}/api/orders/{oid}/contact-permissions",
-                            json={"categories": ["PHONE"], "justification": "court"},
-                            headers=jh(ctx["koffi"]), timeout=TIMEOUT)
-        assert r.status_code == 400, r.text
-
         # Empty categories -> 400
         r = api_client.post(f"{BASE_URL}/api/orders/{oid}/contact-permissions",
                             json={"categories": [], "justification": "justification suffisamment longue"},
                             headers=jh(ctx["koffi"]), timeout=TIMEOUT)
         assert r.status_code == 400
 
-        # Non-party -> 404
+        # Non-party -> 404 (justification OPTIONAL now)
         r = api_client.post(f"{BASE_URL}/api/orders/{oid}/contact-permissions",
-                            json={"categories": ["PHONE"], "justification": "justification suffisamment longue"},
+                            json={"categories": ["PHONE"]},
                             headers=jh(ctx["mariam"]), timeout=TIMEOUT)
         assert r.status_code == 404
 
-        # Valid request
+        # Valid request with categories only (no justification field at all) -> 200
         r = api_client.post(f"{BASE_URL}/api/orders/{oid}/contact-permissions",
-                            json={"categories": ["PHONE", "MEETING_POINT"],
-                                  "justification": "Rendez-vous samedi au marche Dantokpa"},
+                            json={"categories": ["PHONE", "MEETING_POINT"]},
                             headers=jh(ctx["koffi"]), timeout=TIMEOUT)
         assert r.status_code == 200, r.text
         p = r.json()
         assert p["status"] == "PENDING"
         assert set(p["requested"]) == {"PHONE", "MEETING_POINT"}
+        assert p.get("justification", "") == ""
         _state["pid"] = p["permission_id"]
 
-        # Duplicate pending -> 400
+        # Duplicate pending -> 400 (even with empty justification)
         r2 = api_client.post(f"{BASE_URL}/api/orders/{oid}/contact-permissions",
-                             json={"categories": ["PHONE"], "justification": "autre justification longue"},
+                             json={"categories": ["PHONE"], "justification": ""},
                              headers=jh(ctx["afi"]), timeout=TIMEOUT)
         assert r2.status_code == 400
 

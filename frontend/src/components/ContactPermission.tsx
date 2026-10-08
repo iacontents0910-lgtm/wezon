@@ -60,8 +60,8 @@ export function ContactPermissionSheet({ orderId, visible, onClose, onDone }: { 
               <Icon name={other ? "checkbox-marked" : "checkbox-blank-outline"} size={22} color={other ? colors.brandPrimary : colors.muted} />
               <Text variant="small" style={{ flex: 1 }}>Autre motif lié directement à la commande</Text>
             </Pressable>
-            <TextInput value={why} onChangeText={setWhy} multiline placeholder="Pourquoi est-ce nécessaire ? (ex. remise samedi au marché Dantokpa)" placeholderTextColor={colors.muted} style={styles.input} testID="cp-justification" />
-            <Button title="Envoyer la demande" onPress={submit} loading={busy} disabled={(!cats.length && !other) || why.trim().length < 10} full testID="cp-submit" />
+            <TextInput value={why} onChangeText={setWhy} multiline placeholder={other ? "Précisez le motif (obligatoire pour « Autre motif »)" : "Précision facultative (ex. remise samedi au marché Dantokpa)"} placeholderTextColor={colors.muted} style={styles.input} testID="cp-justification" />
+            <Button title="Envoyer la demande" onPress={submit} loading={busy} disabled={!cats.length && !(other && why.trim().length > 0)} full testID="cp-submit" />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

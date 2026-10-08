@@ -105,7 +105,7 @@ async def order_permission_view(o: dict) -> dict:
 # ---------------------------------------------------------------- user endpoints
 class PermissionRequestIn(BaseModel):
     categories: List[str]
-    justification: str
+    justification: str = ""
 
 
 @api.post("/orders/{oid}/contact-permissions")
@@ -118,8 +118,6 @@ async def request_permission(oid: str, body: PermissionRequestIn, user: dict = D
     cats = sorted({c for c in body.categories if c in CATEGORIES})
     if not cats:
         raise HTTPException(status_code=400, detail="Choisissez au moins une information à partager.")
-    if len(body.justification.strip()) < 10:
-        raise HTTPException(status_code=400, detail="Expliquez en quelques mots pourquoi c'est nécessaire à la commande.")
     if await db.contact_permissions.find_one({"order_id": oid, "status": "PENDING"}):
         raise HTTPException(status_code=400, detail="Une demande est déjà en cours d'examen pour cette commande.")
     buyer = await db.users.find_one({"user_id": o["buyer_id"]}, {"name": 1, "_id": 0}) or {}

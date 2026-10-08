@@ -92,7 +92,7 @@ export default function Autorisations() {
                 </View>
                 <Text variant="small">Demandé : {p.requested.map((c: string) => CAT_LABEL[c] || c).join(", ")}</Text>
                 {p.granted?.length ? <Text variant="small" color={colors.success}>Autorisé : {p.granted.map((c: string) => CAT_LABEL[c] || c).join(", ")}</Text> : null}
-                <Text variant="small" muted>« {p.justification} »</Text>
+                {p.justification ? <Text variant="small" muted>« {p.justification} »</Text> : null}
                 <Text variant="caption" muted>Demande du {shortDate(p.created_at)}{p.decided_at ? ` · traitée par ${p.decided_by_name} le ${shortDate(p.decided_at)}` : ""}{p.expires_at ? ` · expire le ${shortDate(p.expires_at)}` : ""}{p.end_reason ? ` · ${p.end_reason}` : ""}</Text>
                 {p.decision_reason ? <Text variant="caption" muted>Motif : {p.decision_reason}</Text> : null}
                 {p.status === "PENDING" ? <Button title="Examiner la demande" onPress={() => open(p)} full testID={`cp-review-${p.permission_id}`} /> : null}
