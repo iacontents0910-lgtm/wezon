@@ -128,7 +128,7 @@ def _build_pdf(rec: dict, version: int, order_id: Optional[str]) -> bytes:
         Paragraph("Document de traçabilité et de déclaration du vendeur", small),
         Spacer(1, 6),
         Paragraph("Plateforme", h2),
-        table([("Plateforme", "KWABO (marketplace de mise en relation)"), ("Exploitant", c.get("company_name")),
+        table([("Plateforme", "KWABO (marketplace de mise en relation)"), ("Exploitant", " ".join(x for x in [c.get("company_name"), f"({c['company_sigle']})" if c.get("company_sigle") else ""] if x)),
                ("RCCM", c.get("company_rccm")), ("IFU", c.get("company_ifu")), ("Adresse", c.get("company_address")),
                ("Contact", " · ".join(x for x in [c.get("company_phone"), c.get("company_email")] if x) or None),
                ("Référence du document", rec["reference"]), ("Version du document", f"v{version}")]),
@@ -199,7 +199,7 @@ async def create_declaration(user: dict, listing: dict, request: Request, has_pr
                             "city": user.get("city")},
         "item_snapshot": {k: listing.get(k) for k in ("title", "category", "subcategory", "description", "brand", "model",
                                                         "serial_number", "price", "quantity", "city", "listing_id")},
-        "company_snapshot": {k: s.get(k) for k in ("company_name", "company_rccm", "company_ifu", "company_address",
+        "company_snapshot": {k: s.get(k) for k in ("company_name", "company_sigle", "company_rccm", "company_ifu", "company_address",
                                                     "company_phone", "company_email")},
         "versions": [], "created_at": accepted_at,
     }

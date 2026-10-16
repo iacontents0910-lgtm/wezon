@@ -110,7 +110,7 @@ DOCS = [
         "summary": "Identification de l'éditeur de KWABO.",
         "sections": [
             {"id": "editeur", "title": "Éditeur", "body":
-                "- Dénomination : {{company_name}}\n- Forme juridique : {{company_legal_form}}\n- RCCM : {{company_rccm}}\n- IFU : {{company_ifu}}\n- Siège social : {{company_address}}\n- Gérant, directeur de la publication : {{company_manager}}\n- Régime fiscal : {{company_tax_regime}} — {{company_tax_center}}"},
+                "- Dénomination : {{company_name}}\n- Sigle : {{company_sigle}}\n- Forme juridique : {{company_legal_form}}\n- RCCM : {{company_rccm}} (Registre du commerce de {{company_rccm_office}})\n- IFU : {{company_ifu}}\n- Siège social : {{company_address}}\n- Gérant, directeur de la publication : {{company_manager}}\n- Régime fiscal : {{company_tax_regime}} — {{company_tax_center}}"},
             {"id": "contact", "title": "Contact", "body": "- E-mail : {{company_email}}\n- Téléphone : {{company_phone}}"},
             {"id": "hebergement", "title": "Hébergement", "body":
                 "Hébergeur : {{company_host}}\n\nLes informations relatives à l'hébergeur doivent être complétées avant la mise en production.", "review": True},

@@ -190,16 +190,16 @@ DEFAULT_SETTINGS = {
     "contact_permission_hours": 72,
     "version": 1,
     # legal info printed on seller declarations (editable by super admin)
-    "company_name": "DIGI MULTI SERVICES",
-    "company_rccm": "RB/COT/26 B 43949", "company_ifu": "3202629856989",
-    "company_address": "N° de parcelle H, Maison Babalao Aisso, Cadjèhoun Agonga, 12ème arrondissement, Cotonou, Littoral, Bénin",
+    "company_name": "DIGI MULTI SERVICES", "company_sigle": "DMS",
+    "company_rccm": "RB/COT/26 B 43949", "company_rccm_office": "Cotonou", "company_ifu": "3202629856989",
+    "company_address": "Ilot 1171, Quartier Cadjèhoun Agonga, Cotonou, Bénin",
     "company_phone": "+229 01 66 31 81 21", "company_email": "multiservicesdigi@gmail.com",
-    "company_legal_form": "Société à Responsabilité Limitée (SARL)", "company_manager": "Mahuton Isaac Aisso",
+    "company_legal_form": "Société à responsabilité limitée (SARL)", "company_manager": "AISSO Mahuton Isaac",
     "company_tax_regime": "Micro et Petites Entreprises", "company_tax_center": "CIPE Champ de Foire",
     "company_host": "",
     "terms_version": "CGU-2026-06",
 }
-TEXT_SETTINGS = {"company_name", "company_rccm", "company_ifu", "company_address", "company_phone", "company_email",
+TEXT_SETTINGS = {"company_name", "company_sigle", "company_rccm_office", "company_rccm", "company_ifu", "company_address", "company_phone", "company_email",
                  "company_legal_form", "company_manager", "company_tax_regime", "company_tax_center", "company_host",
                  "terms_version"}
 

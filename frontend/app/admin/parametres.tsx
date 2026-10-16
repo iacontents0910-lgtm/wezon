@@ -18,7 +18,8 @@ const FIELDS: [string, string, string][] = [
   ["contact_permission_hours", "Durée d'autorisation des coordonnées", "heures (défaut 72)"],
 ];
 const TEXT_FIELDS: [string, string][] = [
-  ["company_name", "Raison sociale"], ["company_rccm", "RCCM"], ["company_ifu", "IFU"],
+  ["company_name", "Raison sociale"], ["company_sigle", "Sigle"], ["company_legal_form", "Forme juridique"],
+  ["company_rccm", "RCCM"], ["company_rccm_office", "Greffe du RCCM"], ["company_ifu", "IFU"], ["company_manager", "Gérant"],
   ["company_address", "Adresse"], ["company_phone", "Téléphone"], ["company_email", "E-mail"],
   ["terms_version", "Version des CGU applicables"],
 ];
