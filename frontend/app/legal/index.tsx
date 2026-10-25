@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppHeader } from "@/src/components/AppHeader";
 import { Text } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
+import { LegalLink } from "@/src/components/LegalLink";
 import { api } from "@/src/api";
 import { makeStyles, useTheme, spacing, radius } from "@/src/theme";
 
@@ -22,10 +23,11 @@ export default function LegalIndex() {
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Informations légales" back />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        <Text variant="small" muted>Informations légales et confidentialité de KWABO, plateforme exploitée par Digi Multi Services.</Text>
+        <Text variant="small" muted>Informations légales et confidentialité de KWABO, plateforme exploitée par DIGI MULTI SERVICES (DMS). Appuyez sur « Copier » pour partager le lien d'une page.</Text>
         {q.isLoading ? <ActivityIndicator color={colors.brandPrimary} /> : null}
         {(q.data || []).map((d: any) => (
-          <Pressable key={d.slug} testID={`legal-${d.slug}`} onPress={() => router.push(`/legal/${d.slug}`)} style={styles.row}>
+          <View key={d.slug} style={styles.card}>
+          <Pressable testID={`legal-${d.slug}`} onPress={() => router.push(`/legal/${d.slug}`)} style={styles.row}>
             <View style={styles.icon}><Icon name={ICONS[d.slug] || "file-outline"} size={22} color={colors.brandPrimary} /></View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text variant="label">{d.title}</Text>
@@ -34,6 +36,8 @@ export default function LegalIndex() {
             </View>
             <Icon name="chevron-right" size={22} color={colors.muted} />
           </Pressable>
+          <LegalLink slug={d.slug} />
+          </View>
         ))}
       </ScrollView>
     </View>
@@ -41,6 +45,7 @@ export default function LegalIndex() {
 }
 
 const useStyles = makeStyles((colors) => ({
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+  card: { gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSecondary },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   icon: { width: 44, height: 44, borderRadius: radius.pill, backgroundColor: colors.brandTertiary, alignItems: "center", justifyContent: "center" },
 }));

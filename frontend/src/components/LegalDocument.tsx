@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { View, ScrollView, Pressable } from "react-native";
 import { Text, Notice } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
+import { LegalLink } from "@/src/components/LegalLink";
 import { shortDate } from "@/src/labels";
 import { makeStyles, useTheme, spacing, radius, fonts } from "@/src/theme";
 
@@ -46,6 +47,7 @@ export function LegalDocument({ doc, embedded }: { doc: any; embedded?: boolean 
     <View style={{ gap: spacing.md }}>
       <Text variant="h1">{doc.title}</Text>
       <Text variant="caption" muted testID="legal-updated">Version {doc.version} · Dernière mise à jour : {shortDate(doc.updated_at).split(" ").slice(0, 3).join(" ")} · En vigueur depuis le {shortDate(doc.effective_at).split(" ").slice(0, 3).join(" ")}</Text>
+      {!embedded ? <LegalLink slug={doc.slug} /> : null}
       {doc.draft_notice ? <Notice tone="warning" icon="scale-balance">{doc.draft_notice}</Notice> : null}
       {!embedded ? (
         <View style={styles.toc}>
