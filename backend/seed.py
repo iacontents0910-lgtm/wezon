@@ -160,12 +160,9 @@ async def seed_db(db, hash_password):
         await db.users.insert_one({
             "user_id": "seed_admin", "email": "admin@kwabo.bj", "name": "Admin KWABO",
             "phone": None, "city": "Cotonou", "avatar": None,
-            "password_hash": hash_password("admin1234"), "role": "super_admin", "auth_provider": "email",
+            "password_hash": hash_password("admin1234"), "role": "admin", "auth_provider": "email",
             "phone_verified": True, "profile_complete": True, "identity_verified": True,
             "completed_sales": 0, "disputes_lost": 0, "rating_average": None, "rating_count": 0,
             "median_response_minutes": None, "followers": 0, "since": "janvier 2026",
             "created_at": now.isoformat(), "deleted_at": None,
         })
-    else:
-        # Ensure the admin account is the super administrator (migration from earlier seed)
-        await db.users.update_one({"email": "admin@kwabo.bj"}, {"$set": {"role": "super_admin"}})

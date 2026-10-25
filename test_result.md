@@ -101,3 +101,7 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 #====================================================================================================
+## Iteration: Super Admin unique, 2FA TOTP, invitations staff 48h, révocation
+- backend: access.py (2FA, invitations, membres, historique, migration), mailer.py (Emergent managed Resend), server.py (_auth avec token_version/scope/revocation, login via access.issue_login, rate-limit)
+- frontend: app/verification-2fa.tsx, app/deux-facteurs.tsx, app/invitation.tsx, app/admin/equipe.tsx (Gestion des accès), auth.tsx (applySession), _layout Gate
+- status: needs_testing

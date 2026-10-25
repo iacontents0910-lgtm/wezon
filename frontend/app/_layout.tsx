@@ -50,9 +50,11 @@ function Gate() {
   useEffect(() => {
     if (loading) return;
     const inAuth = segments[0] === "(auth)";
-    const isPublic = inAuth || segments[0] === "legal";
+    const seg = segments[0] as string;
+    const isPublic = inAuth || ["legal", "invitation", "verification-2fa"].includes(seg);
     if (!user && !isPublic) router.replace("/(auth)/login");
-    else if (user && inAuth) router.replace("/(tabs)");
+    else if (user?.mfa_setup_required && seg !== "deux-facteurs") router.replace("/deux-facteurs");
+    else if (user && (inAuth || seg === "verification-2fa")) router.replace("/(tabs)");
   }, [user, loading, segments, router]);
 
   if (loading) {

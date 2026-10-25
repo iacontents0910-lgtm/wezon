@@ -87,7 +87,7 @@ export default function Login() {
 
         <View style={styles.demo}>
           <Text variant="caption" muted style={{ textAlign: "center" }}>
-            Démo — compte test : admin@kwabo.bj / admin1234 · afi@kwabo.bj / kwabo1234
+            Démo — compte test : admin@kwabo.bj / admin1234 (Admin) · afi@kwabo.bj / kwabo1234
           </Text>
         </View>
         <LegalFooter />

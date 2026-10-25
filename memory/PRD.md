@@ -111,3 +111,10 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - security.guard_text : le contenu détecté passe s'il est couvert par l'autorisation active de la commande de la conversation ; sinon il est bloqué avec request_permission, sans sanction quand une commande existe. Le contournement du paiement reste toujours bloqué.
 - Interface : carte et formulaire de demande dans la commande et le chat (ContactPermission.tsx) ; écran admin /admin/autorisations (En attente, Actives, Historique, Incidents) ; décisions inscrites au journal d'audit et notifiées.
 - Pas de rôle livreur (choix de l'utilisateur) : seule la catégorie DRIVER_CONTACT existe.
+
+## Sécurité des accès (Super Admin unique, 2FA, invitations) — implémenté
+- Super Admin unique : multiservicesdigi@gmail.com (activation par lien e-mailé 48 h, 2FA TOTP obligatoire). admin@kwabo.bj rétrogradé en Admin (accès métier conservés ; sauvegarde dans migrations_backup).
+- Invitations Admin/Modérateur/Finance par e-mail réel (Emergent Resend), lien unique 48 h, statuts PENDING/ACCEPTED/EXPIRED/REVOKED/CANCELLED, renvoi/annulation.
+- Gestion des accès (Super Admin) / Équipe lecture seule (Admin) : membres, invitations, historique filtrable.
+- Révocation : sessions invalidées (token_version), connexion bloquée, réauth TOTP. 2FA optionnelle pour les autres membres ; codes de récupération ; anti-rejeu ; limitation des tentatives (e-mail+IP).
+- Récupération contrôlée : backend/scripts/reset_super_admin.py (opérateur serveur, audité).

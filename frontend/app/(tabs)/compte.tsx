@@ -69,7 +69,10 @@ export default function Compte() {
     { icon: "bell-outline", label: "Notifications", route: "/notifications" },
     { icon: "scale-balance", label: "Informations légales et confidentialité", route: "/legal" },
   ];
-  if (["admin", "super_admin", "moderator", "finance"].includes(user.role)) menu.push({ icon: "view-dashboard-outline", label: "Espace admin", route: "/admin" });
+  if (["admin", "super_admin", "moderator", "finance"].includes(user.role)) {
+    menu.push({ icon: "view-dashboard-outline", label: "Espace admin", route: "/admin" });
+    menu.push({ icon: "shield-key-outline", label: "Sécurité · Double authentification", route: "/deux-facteurs" });
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>

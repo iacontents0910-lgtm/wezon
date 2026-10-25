@@ -1,0 +1,49 @@
+{
+  "summary": "Tested the access-management features (unique Super Admin, TOTP 2FA, invitations, revocation, read-only Admin), backend and frontend at 390x844. New pytest file tests/test_access_management.py has 21 tests. All 21 pass when they run on their own (run with -n 0 because TOTP anti-replay breaks under xdist). On the full run, 1 test failed: the invitation e-mail came back email_status FAILED because the Emergent email API returned 429 'rate_limited' right after a burst of security-notice e-mails. Re-run alone a few minutes later: SENT, PASS. Frontend flows all worked: admin read-only Équipe screen, Super Admin login -> /verification-2fa (wrong code shows 'Code invalide.', a valid TOTP opens the app), invite sheet (finance role), invitation card shows e-mail status, /invitation accept page (read-only email/role, eye toggle, account created, redirect to /admin, reused link shows 'déjà utilisée', bogus token shows 'Lien d'invitation invalide.'), /deux-facteurs enable (QR + secret + 10 recovery codes) then disable, Super Admin revoke from UI, regular-user regression and dark theme. No deprecated Expo packages found (expo-av, expo-barcode-scanner, expo-background-fetch: none).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/access/invitations, /resend (mailer.send_email)", "issue": "When the Emergent email API returns 429 {code:'rate_limited'}, there is no retry. The invitation is saved as email_status FAILED with the generic message 'Le fournisseur d'e-mail a refusé l'envoi.' Reproduced twice: right after revoke/reactivate/accept/2FA, the security notices use up the per-minute quota, so the next invitation to delivered@resend.dev fails. A minute later it works (202)."},
+      {"endpoint": "access._notify_mail (security notices)", "issue": "Notices go to every staff address, including undeliverable ones (admin@kwabo.bj, *@resend.dev other than delivered@): each one returns a 422 'undeliverable_recipient' and still uses up the rate limit. They are sent inline before the response, so a burst of security actions blocks later invitation e-mails."},
+      {"endpoint": "POST /api/auth/login", "issue": "The brute-force key is the e-mail only (login:{email}, 5 attempts / 15 min). Anyone who knows multiservicesdigi@gmail.com can lock the Super Admin out for 15 minutes with 5 wrong passwords. Consider an email+IP key, or not locking when the password is correct and 2FA is still required."},
+      {"endpoint": "POST /api/admin/team/assign", "issue": "This legacy route changes roles without a TOTP re-check, while /access/members/{id}/role requires one. The 2FA protection on role changes can be bypassed through it. Add require_code or remove the route."},
+      {"endpoint": "GET /api/access/history", "issue": "The security history includes logins of ordinary marketplace users (for example 'Connexion réussie · Afi D. · user'), which Admin can read. This is noisy and a privacy concern. Consider limiting it to staff roles."},
+      {"endpoint": "audit 'access.invitation.created'", "issue": "The history shows 'Invitation envoyée' even when email_status is FAILED."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "admin/equipe.tsx InviteSheet error notice", "issue": "The error text adds a '.' after email_error, which already ends with one, so it shows 'refusé l'envoi..'.", "testID": "invite-send", "priority": "low"}
+    ],
+    "integration_issues": [
+      {"flow": "Non-staff / moderator / finance opening /admin/equipe directly", "issue": "admin/_layout.tsx has no route guard, and equipe.tsx shows no error state when useQuery fails. A regular user (afi) at /admin/equipe sees the shell with the 'Lecture seule' notice and empty lists instead of an access-denied message. The backend correctly returns 403/401.", "affected_testIDs": ["tab-members", "tab-invites", "tab-history"]}
+    ],
+    "design_issues": [
+      {"screen": "admin/equipe (Admin)", "issues": ["The header title 'Équipe · Membres et invitations' is cut off at 390px ('Équipe · Membres et invita…'). Use a shorter title or allow 2 lines."]},
+      {"screen": "Revoke sheet", "issues": ["The 'Je confirme…' checkbox box looks about 20px. Check that the whole row is the touch target (at least 44pt)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_access_management.py", "/app/test_reports/pytest/pytest_access.xml"],
+  "action_items": [
+    "mailer.send_email: on 429 'rate_limited', retry with backoff (for example 1s, 2s, 4s), and show a clear message such as 'Limite d'envoi atteinte, réessayez dans une minute'.",
+    "Send security notices in the background (asyncio.create_task or a queue) so they do not use the quota before invitation e-mails. Skip addresses known to be undeliverable in non-production environments.",
+    "Protect /api/admin/team/assign with require_code (TOTP) or remove it.",
+    "Make the Super Admin lockout harder to trigger (rate-limit key = email+IP).",
+    "equipe.tsx: show an error / 'Accès refusé' state when /access/members returns 403, and consider a role guard in admin/_layout.tsx.",
+    "Optionally limit /access/history 'auth.*' events to staff accounts."
+  ],
+  "critical_code_review_comments": [
+    "access.py is well structured: atomic single-use claim (find_one_and_update), anti-replay with atomic totp_last_step update, the role comes only from the stored invitation, Fernet-encrypted secrets, bcrypt-hashed recovery codes.",
+    "server.py is 1619 lines, over the 700-line guideline. Split it into modules.",
+    "_check_recovery runs bcrypt against up to 10 hashes on every attempt. This is acceptable, but it is a CPU cost, kept in check by the rate limit.",
+    "invitation_info reveals whether an existing account exists for the invited e-mail (existing_account). This is low risk because the 32-byte token is required."
+  ],
+  "updated_files": ["/app/backend/tests/test_access_management.py (new)"],
+  "success_rate": {"backend": "95% (20/21 in the full run; 21/21 when the email test is re-run alone)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Temporary invitations and users (qa.mod*@resend.dev, qa.exp@resend.dev, qa.ui.fin@resend.dev) were inserted in staff_invitations/users and then deleted. Invitations to delivered@resend.dev were cancelled. admin@kwabo.bj 2FA was enabled and then disabled (admin still logs in with admin1234 only). db.auth_failures cleared. The Super Admin accepted the legal gate (CGU) during the UI test.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: pytest tests/test_access_management.py -n 0 (pytest.ini defaults to xdist; TOTP anti-replay needs sequential runs). The totp_for() helper reads users.totp_last_step from Mongo to pick an unused step. The Playwright environment has no pymongo; wait for the next 30s window before each Super Admin TOTP. After login, the Super Admin and new invitees see the LegalGate (gate-check, gate-accept). The password eye toggle testID is '<field testID>-toggle'. The Emergent email API rate-limits bursts (429); space out sends.",
+  "rca_of_issue": "Invitation email FAILED: backend log shows 'Email send failed: 429 {\"error\":\"Rate limited\",\"code\":\"rate_limited\"}' right after several security-notice sends (2FA enabled/disabled, revoke/reactivate, invitation accepted to the Super Admin address), several of which were also 422 undeliverable. mailer.send_email treats 429 as a permanent failure. Fix: retry with backoff on rate_limited, and send notices asynchronously."
+}

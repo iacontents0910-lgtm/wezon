@@ -32,7 +32,7 @@ export default function Parametres() {
   const q = useQuery({ queryKey: ["admin-settings"], queryFn: () => api.get("/admin/settings") });
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const isSuper = user?.role === "super_admin";
+  const isSuper = ["admin", "super_admin"].includes(user?.role || "");
 
   useEffect(() => {
     if (q.data) {

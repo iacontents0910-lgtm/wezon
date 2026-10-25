@@ -53,8 +53,11 @@ def verify_password(pw: str, hashed: str) -> bool:
         return False
 
 
-def make_token(user_id: str) -> str:
-    payload = {"user_id": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=30)}
+def make_token(user: dict, scope: str = "full") -> str:
+    """Session JWT bound to the user's token_version (bumped to revoke every session)."""
+    days = 7 if user.get("role") in STAFF_ROLES else 30
+    payload = {"user_id": user["user_id"], "tv": user.get("token_version", 0), "scope": scope,
+               "exp": datetime.now(timezone.utc) + (timedelta(minutes=30) if scope != "full" else timedelta(days=days))}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALG)
 
 
@@ -109,7 +112,7 @@ def public_user(user: dict) -> dict:
     }
 
 
-async def get_user(authorization: Optional[str] = Header(None)) -> dict:
+async def _auth(authorization: Optional[str], scopes: set) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Non authentifié")
     token = authorization.split(" ", 1)[1]
@@ -117,10 +120,31 @@ async def get_user(authorization: Optional[str] = Header(None)) -> dict:
         payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
     except Exception:
         raise HTTPException(status_code=401, detail="Session invalide")
+    if payload.get("type") or "user_id" not in payload:
+        raise HTTPException(status_code=401, detail="Session invalide")
     user = await db.users.find_one({"user_id": payload["user_id"], "deleted_at": None}, NO_ID)
     if not user:
         raise HTTPException(status_code=401, detail="Utilisateur introuvable")
+    if payload.get("tv", 0) != user.get("token_version", 0):
+        raise HTTPException(status_code=401, detail="Session expirée. Reconnectez-vous.")
+    if user.get("access_revoked"):
+        raise HTTPException(status_code=401, detail="Accès révoqué.")
+    scope = payload.get("scope", "full")
+    if scope not in scopes:
+        raise HTTPException(status_code=403, detail="Double authentification requise.")
+    # Super Admin: full sessions only exist once 2FA is active (defence in depth)
+    if scope == "full" and user.get("role") == "super_admin" and not user.get("totp_enabled"):
+        raise HTTPException(status_code=403, detail="Double authentification requise.")
     return user
+
+
+async def get_user(authorization: Optional[str] = Header(None)) -> dict:
+    return await _auth(authorization, {"full"})
+
+
+async def get_user_setup(authorization: Optional[str] = Header(None)) -> dict:
+    """Also accepts the short-lived token used only to configure mandatory 2FA."""
+    return await _auth(authorization, {"full", "mfa_setup"})
 
 
 async def optional_user(authorization: Optional[str] = Header(None)) -> Optional[dict]:
@@ -361,15 +385,25 @@ async def register(body: RegisterIn, request: Request):
     }
     await db.users.insert_one(user)
     await legal.record_acceptance(uid, list(legal.ACCEPT_SLUGS), request)
-    return {"token": make_token(uid), "user": public_user(user)}
+    return {"token": make_token(user), "user": public_user(user)}
 
 
 @api.post("/auth/login")
-async def login(body: LoginIn):
-    user = await db.users.find_one({"email": body.email.lower(), "deleted_at": None})
-    if not user or not verify_password(body.password, user.get("password_hash", "")):
+async def login(body: LoginIn, request: Request):
+    email = body.email.strip().lower()
+    key = f"login:{email}:{access._ip(request)}"
+    await access.check_rate(key)
+    user = await db.users.find_one({"email": email, "deleted_at": None}, NO_ID)
+    if email == access.SUPER_ADMIN_EMAIL and user and not user.get("activated"):
+        await access.super_activation_hint(request)
+    if not user or not verify_password(body.password, user.get("password_hash") or ""):
+        await access.record_fail(key)
+        if user and user.get("role") in STAFF_ROLES:
+            await access.audit({"user_id": user["user_id"], "name": email}, "auth.login.failed",
+                               user["user_id"], {"method": "email", "role": user.get("role"), "email": email}, request=request)
         raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect.")
-    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+    await access.clear_fails(key)
+    return await access.issue_login(user, request, "email")
 
 
 @api.post("/auth/phone/request")
@@ -386,7 +420,7 @@ async def phone_request(body: PhoneRequestIn):
 
 
 @api.post("/auth/phone/verify")
-async def phone_verify(body: PhoneVerifyIn):
+async def phone_verify(body: PhoneVerifyIn, request: Request):
     rec = await db.phone_codes.find_one({"phone": body.phone})
     if not rec or rec["code"] != body.code:
         raise HTTPException(status_code=400, detail="Code incorrect.")
@@ -407,11 +441,11 @@ async def phone_verify(body: PhoneVerifyIn):
     else:
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"phone_verified": True}})
         user["phone_verified"] = True
-    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+    return await access.issue_login(user, request, "phone")
 
 
 @api.post("/auth/session")
-async def auth_session(body: SessionIn):
+async def auth_session(body: SessionIn, request: Request):
     async with httpx.AsyncClient(timeout=30) as hc:
         r = await hc.get(
             "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
@@ -437,12 +471,16 @@ async def auth_session(body: SessionIn):
     elif not user.get("avatar") and data.get("picture"):
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"avatar": data["picture"]}})
         user["avatar"] = data["picture"]
-    return {"token": make_token(user["user_id"]), "user": public_user(user)}
+    if email == access.SUPER_ADMIN_EMAIL and not user.get("activated"):
+        await access.super_activation_hint(request)
+    return await access.issue_login(user, request, "google")
 
 
 @api.get("/auth/me")
-async def me(user: dict = Depends(get_user)):
-    return {"user": public_user(user)}
+async def me(authorization: Optional[str] = Header(None), user: dict = Depends(get_user_setup)):
+    scope = jwt.decode(authorization.split(" ", 1)[1], JWT_SECRET, algorithms=[JWT_ALG]).get("scope", "full")
+    return {"user": {**public_user(user), "totp_enabled": bool(user.get("totp_enabled")),
+                     "mfa_setup_required": scope == "mfa_setup"}}
 
 
 @api.patch("/me")
@@ -1437,25 +1475,6 @@ async def admin_team(user: dict = Depends(require_staff)):
     return [public_user(u) for u in rows]
 
 
-@api.post("/admin/team/assign")
-async def assign_role(body: dict, user: dict = Depends(require_super)):
-    email = (body.get("email") or "").lower()
-    role = body.get("role")
-    if role not in STAFF_ROLES and role != "user":
-        raise HTTPException(status_code=400, detail="Rôle invalide.")
-    target = await db.users.find_one({"email": email, "deleted_at": None}, NO_ID)
-    if not target:
-        raise HTTPException(status_code=404, detail="Utilisateur introuvable (par e-mail).")
-    # guarantee at least one super_admin
-    if target.get("role") == "super_admin" and role != "super_admin":
-        supers = await db.users.count_documents({"role": "super_admin", "deleted_at": None})
-        if supers <= 1:
-            raise HTTPException(status_code=400, detail="Au moins un super administrateur est requis.")
-    await db.users.update_one({"user_id": target["user_id"]}, {"$set": {"role": role}})
-    await log_audit(user, "role.assign", "users", target["user_id"], {"role": target.get("role")}, {"role": role})
-    return {"ok": True, "role": role}
-
-
 # ---- Catalogue ----
 @api.post("/admin/categories")
 async def add_category(body: dict, user: dict = Depends(require_admin)):
@@ -1497,7 +1516,7 @@ async def read_settings(user: dict = Depends(require_admin)):
 
 
 @api.patch("/admin/settings")
-async def update_settings(body: dict, user: dict = Depends(require_super)):
+async def update_settings(body: dict, user: dict = Depends(require_admin)):
     current = await get_settings()
     allowed = {"commission_bps", "collection_bps", "floor_bps", "max_rounds",
                "min_protected", "max_protected", "seller_delay_hours", "protection_hours", "four_eyes_threshold",
@@ -1551,6 +1570,7 @@ import contact_guard  # noqa: E402
 import permissions  # noqa: E402  (order-scoped contact sharing permissions)
 import security  # noqa: E402  (anti-circumvention guard + admin review)
 import legal  # noqa: E402  (legal documents, versions, acceptances)
+import access  # noqa: E402  (unique Super Admin, 2FA, staff invitations, revocation)
 
 app.include_router(api)
 app.add_middleware(
@@ -1570,6 +1590,7 @@ async def startup():
         await seed_mod.seed_db(db, hash_password)
     except Exception as e:
         logger.error("seed failed: %s", e)
+    await access.migrate()
     try:
         store.init_storage()
     except Exception as e:

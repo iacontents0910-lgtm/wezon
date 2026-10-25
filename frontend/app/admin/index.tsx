@@ -41,7 +41,8 @@ export default function AdminDashboard() {
     { icon: "scale-balance", label: "Litiges", count: s?.open_disputes, route: "/admin/litiges", show: isAdmin },
     { icon: "cash-multiple", label: "Paiements & versements", count: s?.pending_payouts, route: "/admin/finance", show: canFinance },
     { icon: "shape-outline", label: "Catalogue", route: "/admin/catalogue", show: isAdmin },
-    { icon: "account-cog-outline", label: "Équipe & rôles", route: "/admin/equipe", show: true },
+    { icon: "account-cog-outline", label: isSuper ? "Super Admin · Gestion des accès" : "Équipe · Membres et invitations", route: "/admin/equipe", show: isAdmin },
+    { icon: "shield-key-outline", label: "Double authentification (2FA)", route: "/deux-facteurs", show: true },
     { icon: "tune", label: "Paramètres", route: "/admin/parametres", show: true },
     { icon: "history", label: "Journal d'audit", route: "/admin/audit", show: isAdmin },
   ];
