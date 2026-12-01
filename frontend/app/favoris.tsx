@@ -17,7 +17,7 @@ export default function Favoris() {
       <AppHeader title="Mes favoris" back />
       <ScrollView
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
       >
         {data.length === 0 && !q.isLoading ? (
           <EmptyState icon="heart-outline" title="Aucun favori" subtitle="Appuyez sur le cœur d'une annonce pour la retrouver ici." />

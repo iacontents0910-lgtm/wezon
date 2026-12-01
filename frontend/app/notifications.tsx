@@ -31,8 +31,8 @@ export default function Notifications() {
         data={data}
         keyExtractor={(n: any) => n.notif_id}
         contentContainerStyle={{ flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="bell-outline" title="Aucune notification" subtitle="Vos alertes de ventes, offres et commandes arriveront ici." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="bell-outline" title="Aucune notification" subtitle="Vos alertes de ventes, offres et commandes arriveront ici." />}
         renderItem={({ item }) => (
           <Pressable onPress={() => item.link && router.push(item.link)} style={[styles.row, !item.read && { backgroundColor: colors.brandTertiary }]}>
             <View style={styles.dot}><Icon name="bell-outline" size={18} color={colors.brandPrimary} /></View>

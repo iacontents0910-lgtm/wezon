@@ -26,8 +26,8 @@ export default function Commandes() {
         data={q.data || []}
         keyExtractor={(o: any) => o.order_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="cart-outline" title="Aucune commande" />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="cart-outline" title="Aucune commande" />}
         renderItem={({ item }) => <OrderRow o={item} />}
       />
     </View>

@@ -25,9 +25,9 @@ export default function Messages() {
         data={convs}
         keyExtractor={(c: any) => c.conversation_id}
         contentContainerStyle={{ paddingBottom: bottomPad, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
         ListEmptyComponent={
-          q.isLoading ? null : (
+          q.isLoading ? undefined : (
             <EmptyState
               icon="chat-outline"
               title="Aucun message"

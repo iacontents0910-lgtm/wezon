@@ -33,8 +33,8 @@ export default function Litiges() {
         data={data}
         keyExtractor={(o: any) => o.order_id}
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="scale-balance" title="Aucun litige" subtitle="Aucun litige en attente de décision." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="scale-balance" title="Aucun litige" subtitle="Aucun litige en attente de décision." />}
         renderItem={({ item }) => (
           <View style={styles.card}>
             <View style={{ flexDirection: "row", gap: spacing.md }}>

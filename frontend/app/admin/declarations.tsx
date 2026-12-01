@@ -22,8 +22,8 @@ export default function Declarations() {
         data={q.data || []}
         keyExtractor={(d: any) => d.declaration_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="file-document-outline" title="Aucune déclaration" />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="file-document-outline" title="Aucune déclaration" />}
         renderItem={({ item }) => (
           <View style={styles.card}>
             <Pressable onPress={() => router.push(`/admin/dossier/${item.listing_id}`)}>

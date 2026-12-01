@@ -16,7 +16,7 @@ export default function FondsBloques() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Fonds bloqués" back />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}>
         <View style={styles.total}>
           <Text variant="caption" color={colors.onBrandPrimary}>Total sous séquestre</Text>
           <Text variant="display" color={colors.onBrandPrimary} testID="escrow-total">{fcfa(d?.total || 0)}</Text>

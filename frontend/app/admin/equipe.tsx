@@ -72,7 +72,7 @@ export default function GestionAcces() {
           </Pressable>
         ))}
       </View>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }} refreshControl={<RefreshControl refreshing={current.isFetching} onRefresh={() => current.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }} refreshControl={<RefreshControl refreshing={current.isFetching} onRefresh={() => { current.refetch(); }} tintColor={colors.brandPrimary} />}>
         {isSuper ? (
           <Button title="Inviter un membre" icon="account-plus-outline" onPress={() => setInviteOpen(true)} full testID="invite-open" style={{ marginBottom: spacing.sm }} />
         ) : (

@@ -50,7 +50,7 @@ export default function Finance() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Finance" back />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}>
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <Tile label="Revenus (commissions)" value={fcfa(d?.revenue || 0)} />
           <Tile label="Versements émis" value={fcfa(d?.payouts_total || 0)} />

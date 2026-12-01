@@ -24,8 +24,8 @@ export default function MesAnnonces() {
         data={data}
         keyExtractor={(l: any) => l.listing_id}
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="tag-outline" title="Aucune annonce" subtitle="Publiez votre premier article à vendre." action={<Button title="Vendre un article" onPress={() => router.push("/vendre")} />} />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="tag-outline" title="Aucune annonce" subtitle="Publiez votre premier article à vendre." action={<Button title="Vendre un article" onPress={() => router.push("/vendre")} />} />}
         renderItem={({ item }) => {
           const st = STATUS[item.status] || STATUS.approved;
           const docAlert = ["DOCUMENTS_REQUESTED", "DOCUMENTS_REJECTED"].includes(item.documents_status);

@@ -76,8 +76,8 @@ export default function Autorisations() {
             data={q.data || []}
             keyExtractor={(p: any) => p.permission_id}
             contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-            refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-            ListEmptyComponent={q.isLoading ? null : <EmptyState icon="shield-key-outline" title="Rien ici" subtitle="Aucune demande dans cette rubrique." />}
+            refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+            ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="shield-key-outline" title="Rien ici" subtitle="Aucune demande dans cette rubrique." />}
             renderItem={({ item: p }) => (
               <View style={styles.card} testID={`cp-row-${p.permission_id}`}>
                 <Pressable onPress={() => router.push(`/commande/${p.order_id}`)} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>

@@ -56,7 +56,7 @@ export default function Dossier() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Dossier de l'annonce" back />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}>
         <Pressable onPress={() => router.push(`/annonce/${id}`)} style={styles.row}>
           <View style={styles.thumb}>{l.photos?.[0] ? <Image source={{ uri: fileUrl(l.photos[0]) }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : null}</View>
           <View style={{ flex: 1 }}>

@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend regression after the Expo SDK 57->58 upgrade (expo 58.1.0, RN 0.88.1, expo-router 58.0.33), tested at 390x844 on the public URL. CRITICAL regression found and fixed: the bottom tab bar did not work. Tapping any tab threw 'Cannot read properties of undefined (reading emit)' and the screen stayed on Accueil. Cause: in expo-router 58 the custom tabBar no longer receives a `navigation` prop; it receives `emitter` and `navigateToTab(routeKey)` instead. tsc did not catch it because TabBar props are typed `any`. After the fix, all of the following pass: login hero, logo and password eye toggle; tabs Accueil/Recherche/Vendre/Messages/Compte; listing detail; chat opens scrolled to the end (gap 0px) and a normal message sends (input clears, bubble appears, no blocked notice); /legal (7 docs) and /legal/cgu; the 'Sommaire' link scrolls to section 10 and opens it; the copy button shows the 'Lien copié' toast and the clipboard holds the right URL; achats (empty state), mes-annonces and notifications render; dark mode applies and persists after reload; admin dashboard, moderation (empty state), utilisateurs, autorisations (empty state) and equipe (read-only notice, no invite/revoke controls) render. After the fix, no console errors or page errors. No deprecated Expo packages (expo-av, expo-barcode-scanner, expo-background-fetch) and no react-native SafeAreaView imports found. tsc --noEmit is clean after the fix.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Custom TabBar (app/(tabs)/_layout.tsx)", "issue": "FIXED BY TESTER. Tab presses threw TypeError navigation.emit undefined, so no tab switched. Cause: in the expo-router 58 BottomTabView, tabBar is called with {state, descriptors, emitter, navigateToTab, insets}, with no navigation prop. Fix: use (emitter ?? navigation).emit and navigateToTab(route.key), falling back to navigation.navigate.", "testID": "tab-recherche/tab-vendre/tab-messages/tab-compte", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Legal document (LegalDocument.tsx:56)", "issues": ["The Sommaire TOC Pressables use paddingVertical 6, so their touch targets are about 30px tall, below 44px. Add minHeight 44 or a hitSlop."]},
+      {"screen": "Admin dashboard", "issues": ["The 'Fonds sécurisés' card wraps the amount as '1 602 254 FCF' / 'A' at 390px. Use numberOfLines/adjustsFontSizeToFit or a smaller font."]},
+      {"screen": "Compte (dark mode)", "issues": ["The 'Identité vérifiée' badge text has low contrast on its dark green background.", "The KWABO logo letters are hard to read on the dark header."]},
+      {"screen": "Admin utilisateurs vs equipe", "issues": ["The super admin shows as 'Invité' in Utilisateurs but as 'Statut : Actif' in Équipe. The status labels are inconsistent."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Review the tester fix in app/(tabs)/_layout.tsx (expo-router 58 tabBar API: emitter + navigateToTab). Type TabBar props with BottomTabBarProps (or equivalent) instead of `any`, so the next upgrade fails at compile time.",
+    "Optional: make the LegalDocument TOC touch targets at least 44px tall.",
+    "Optional: stop the admin stat card amount from wrapping; improve contrast of the dark-mode badge and logo."
+  ],
+  "critical_code_review_comments": [
+    "The 'tsc clean' check missed the tab bar regression because the custom TabBar uses `any` props. Upgrade checks need a runtime smoke test of navigation.",
+    "src/theme.ts: the NamedStyles type alias sits between import statements (line 5, before the AsyncStorage import). It works, but move it below the imports.",
+    "Metro logs 'Error while reading cache... Unable to deserialize cloned data' once after the upgrade. This is a benign cache-version message and Metro falls back to a full crawl."
+  ],
+  "updated_files": ["/app/frontend/app/(tabs)/_layout.tsx"],
+  "success_rate": {"backend": "N/A (not requested)", "frontend": "100% after fix (tab navigation 0% before fix)"},
+  "seed_data_creation": "Sent one chat message 'TEST_ping upgrade SDK58' as afi in conversation cnv_2ec328961f1b (cannot be deleted from the UI). Theme preference reset to Auto afterwards.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "In expo-router 58 the custom tabBar props are {state, descriptors, emitter, navigateToTab, insets}. The litige/[id] scroll was not tested in the UI: there are no disputes in the DB (/api/admin/disputes returns []). Pull-to-refresh gestures cannot be simulated on web; only the lists and empty states were checked. The legal index stays mounted in the stack, so use the :visible locator for legal-copy-<slug>. Long chat for scroll tests: /chat/cnv_8d17c701c6d3 (9 messages, use a viewport height of about 560).",
+  "rca_of_issue": "Repro: log in, tap any tab, and the pageerror 'Cannot read properties of undefined (reading emit)' fires with no navigation. RCA: node_modules/expo-router/build/react-navigation/bottom-tabs/views/BottomTabView.js:209 calls tabBar({state, descriptors, emitter, navigateToTab, insets}) and no longer passes navigation. Mitigation: applied in app/(tabs)/_layout.tsx and verified by navigating to all 5 tabs and back."
+}

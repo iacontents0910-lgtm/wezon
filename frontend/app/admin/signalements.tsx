@@ -49,8 +49,8 @@ export default function Signalements() {
         data={q.data || []}
         keyExtractor={(r: any) => r.report_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="flag-outline" title="Aucun signalement" subtitle="Rien à traiter ici." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="flag-outline" title="Aucun signalement" subtitle="Rien à traiter ici." />}
         renderItem={({ item }) => (
           <View style={styles.card}>
             <Pressable onPress={() => router.push(`/admin/dossier/${item.listing_id}`)}>

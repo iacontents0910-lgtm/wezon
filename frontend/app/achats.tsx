@@ -23,8 +23,8 @@ export default function Achats() {
         data={data}
         keyExtractor={(o: any) => o.order_id}
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="shopping-outline" title="Aucun achat" subtitle="Vos commandes protégées apparaîtront ici." action={<Button title="Explorer" onPress={() => router.push("/recherche")} />} />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="shopping-outline" title="Aucun achat" subtitle="Vos commandes protégées apparaîtront ici." action={<Button title="Explorer" onPress={() => router.push("/recherche")} />} />}
         renderItem={({ item }) => (
           <Pressable testID={`order-${item.order_id}`} onPress={() => router.push(`/commande/${item.order_id}`)} style={styles.row}>
             <View style={styles.thumb}>{item.listing?.photos?.[0] ? <Image source={{ uri: fileUrl(item.listing.photos[0]) }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : <Icon name="image-outline" size={20} color={colors.muted} />}</View>

@@ -44,8 +44,8 @@ export default function Securite() {
         data={q.data || []}
         keyExtractor={(r: any) => r.attempt_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="shield-check-outline" title="Aucune tentative" subtitle="Rien à examiner." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="shield-check-outline" title="Aucune tentative" subtitle="Rien à examiner." />}
         renderItem={({ item }) => (
           <View style={styles.card} testID={`attempt-${item.attempt_id}`}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { View, ScrollView, Pressable, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator } from "react-native";
+import { View, ScrollView, Pressable, TextInput, KeyboardAvoidingView, Platform, ActivityIndicator, type ScrollViewInstance } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -22,7 +22,7 @@ export default function Litige() {
   const { colors } = useTheme();
   const toast = useToast();
   const qc = useQueryClient();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
   const [sending, setSending] = useState(false);

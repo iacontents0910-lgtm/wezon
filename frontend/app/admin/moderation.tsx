@@ -31,8 +31,8 @@ export default function Moderation() {
         data={data}
         keyExtractor={(l: any) => l.listing_id}
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1, gap: spacing.md }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="clipboard-check-outline" title="Rien à modérer" subtitle="Toutes les annonces sont traitées." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="clipboard-check-outline" title="Rien à modérer" subtitle="Toutes les annonces sont traitées." />}
         renderItem={({ item }) => (
           <View style={styles.card}>
             <View style={{ flexDirection: "row", gap: spacing.md }}>

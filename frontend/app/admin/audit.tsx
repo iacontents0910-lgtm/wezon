@@ -26,8 +26,8 @@ export default function Audit() {
         data={data}
         keyExtractor={(a: any) => a.audit_id}
         contentContainerStyle={{ padding: spacing.lg, flexGrow: 1, gap: spacing.sm }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="history" title="Journal vide" subtitle="Les actions des administrateurs seront tracées ici." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="history" title="Journal vide" subtitle="Les actions des administrateurs seront tracées ici." />}
         renderItem={({ item }) => (
           <View style={styles.row}>
             <View style={styles.icon}><Icon name={ICON[item.action.split(".")[0]] || "history"} size={18} color={colors.brandPrimary} /></View>

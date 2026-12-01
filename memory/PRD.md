@@ -118,3 +118,7 @@ résolution de litiges, espace admin. Inspiré d'une démo MVP web (4 phases + H
 - Gestion des accès (Super Admin) / Équipe lecture seule (Admin) : membres, invitations, historique filtrable.
 - Révocation : sessions invalidées (token_version), connexion bloquée, réauth TOTP. 2FA optionnelle pour les autres membres ; codes de récupération ; anti-rejeu ; limitation des tentatives (e-mail+IP).
 - Récupération contrôlée : backend/scripts/reset_super_admin.py (opérateur serveur, audité).
+
+## Expo SDK 58 (expo 58.1.0) — mise à jour faite
+- expo install --fix, expo-doctor 20/20, tsc strict propre (ScrollViewInstance, NamedStyles local, onRefresh void, ListEmptyComponent undefined).
+- expo-router 58 : TabBar custom utilise emitter + navigateToTab.

@@ -37,7 +37,7 @@ export default function Verification() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Vérification" back />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}>
         <Text variant="h2">{l.title}</Text>
         <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
           <Pill label={st.label} tone={st.tone} />

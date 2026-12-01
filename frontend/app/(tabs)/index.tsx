@@ -51,7 +51,7 @@ export default function Home() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: bottomPad }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={recent.isFetching} onRefresh={() => recent.refetch()} tintColor={colors.brandPrimary} />}
+        refreshControl={<RefreshControl refreshing={recent.isFetching} onRefresh={() => { recent.refetch(); }} tintColor={colors.brandPrimary} />}
       >
         {/* Hero */}
         <View style={styles.hero}>

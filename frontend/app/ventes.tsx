@@ -35,7 +35,7 @@ export default function Ventes() {
       </View>
 
       {tab === "sales" ? (
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={sales.isFetching} onRefresh={() => sales.refetch()} tintColor={colors.brandPrimary} />}>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={sales.isFetching} onRefresh={() => { sales.refetch(); }} tintColor={colors.brandPrimary} />}>
           {sales.data?.length === 0 && !sales.isLoading ? <EmptyState icon="store-outline" title="Aucune vente" subtitle="Vos commandes reçues apparaîtront ici." /> : null}
           {(sales.data || []).map((o: any) => (
             <Pressable key={o.order_id} onPress={() => router.push(`/commande/${o.order_id}`)} style={styles.row}>
@@ -50,7 +50,7 @@ export default function Ventes() {
           ))}
         </ScrollView>
       ) : (
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={payouts.isFetching} onRefresh={() => payouts.refetch()} tintColor={colors.brandPrimary} />}>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }} refreshControl={<RefreshControl refreshing={payouts.isFetching} onRefresh={() => { payouts.refetch(); }} tintColor={colors.brandPrimary} />}>
           {payouts.data?.length === 0 && !payouts.isLoading ? <EmptyState icon="cash-multiple" title="Aucun versement" subtitle="Vos paiements arriveront après confirmation de réception." /> : null}
           {(payouts.data || []).map((p: any) => (
             <View key={p.payout_id} style={styles.row}>

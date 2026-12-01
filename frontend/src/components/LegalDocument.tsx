@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { View, ScrollView, Pressable } from "react-native";
+import { View, ScrollView, Pressable, type ScrollViewInstance } from "react-native";
 import { Text, Notice } from "@/src/components/ui";
 import { Icon } from "@/src/components/Icon";
 import { LegalLink } from "@/src/components/LegalLink";
@@ -34,7 +34,7 @@ function Body({ text }: { text: string }) {
 export function LegalDocument({ doc, embedded }: { doc: any; embedded?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const ys = useRef<Record<string, number>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({ [doc.sections[0]?.id]: true });
 

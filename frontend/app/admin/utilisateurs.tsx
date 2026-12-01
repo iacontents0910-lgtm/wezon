@@ -24,8 +24,8 @@ export default function Utilisateurs() {
         data={q.data || []}
         keyExtractor={(u: any) => u.user_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="account-search-outline" title="Aucun utilisateur" />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="account-search-outline" title="Aucun utilisateur" />}
         renderItem={({ item }) => (
           <Pressable testID={`user-${item.user_id}`} onPress={() => router.push(`/vendeur/${item.user_id}`)} style={styles.row}>
             <View style={{ flex: 1, gap: 4 }}>

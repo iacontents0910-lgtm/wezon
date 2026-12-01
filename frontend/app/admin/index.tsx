@@ -50,7 +50,7 @@ export default function AdminDashboard() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface }}>
       <AppHeader title="Espace admin" back logo />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg }} refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}>
         <View style={{ marginBottom: spacing.lg }}><HeroBanner /></View>
         {/* Period */}
         <View style={styles.periods}>

@@ -16,7 +16,8 @@ const TABS = [
   { name: "compte", label: "Compte", icon: "account-outline", active: "account" },
 ];
 
-function TabBar({ state, navigation }: any) {
+// expo-router 58: custom tabBar receives `emitter` + `navigateToTab(routeKey)` instead of `navigation`
+function TabBar({ state, navigation, emitter, navigateToTab }: any) {
   const insets = useSafeAreaInsets();
   const { colors, scheme } = useTheme();
   return (
@@ -38,8 +39,10 @@ function TabBar({ state, navigation }: any) {
               const focused = state.index === index;
               const onPress = () => {
                 Haptics.selectionAsync().catch(() => {});
-                const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-                if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
+                const ev = (emitter ?? navigation)?.emit?.({ type: "tabPress", target: route.key, canPreventDefault: true });
+                if (focused || ev?.defaultPrevented) return;
+                if (navigateToTab) navigateToTab(route.key);
+                else navigation?.navigate(route.name);
               };
               if (tab.center) {
                 return (

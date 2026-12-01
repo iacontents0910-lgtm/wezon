@@ -31,8 +31,8 @@ export default function Dossiers() {
         data={q.data || []}
         keyExtractor={(l: any) => l.listing_id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
-        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => q.refetch()} tintColor={colors.brandPrimary} />}
-        ListEmptyComponent={q.isLoading ? null : <EmptyState icon="file-search-outline" title="Aucune annonce" subtitle="Rien dans cette catégorie." />}
+        refreshControl={<RefreshControl refreshing={q.isFetching} onRefresh={() => { q.refetch(); }} tintColor={colors.brandPrimary} />}
+        ListEmptyComponent={q.isLoading ? undefined : <EmptyState icon="file-search-outline" title="Aucune annonce" subtitle="Rien dans cette catégorie." />}
         renderItem={({ item }) => {
           const st = LISTING_STATUS[item.status] || LISTING_STATUS.pending;
           return (
